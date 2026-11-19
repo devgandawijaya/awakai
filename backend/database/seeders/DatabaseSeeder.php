@@ -15,6 +15,7 @@ class DatabaseSeeder extends Seeder
             RolePermissionSeeder::class,
             SocialPlatformSeeder::class,
             IntegrationGuideSeeder::class,
+            AIStudioSeeder::class,
             InitialTenantSeeder::class,
         ]);
     }

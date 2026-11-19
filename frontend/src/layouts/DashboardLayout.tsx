@@ -44,6 +44,7 @@ export const DashboardLayout: React.FC<DashboardLayoutProps> = ({
   const navigationItems = [
     { key: 'overview', label: 'Ringkasan', icon: LayoutDashboard },
     { key: 'composer', label: 'Tulis Konten', icon: PenSquare },
+    { key: 'ai', label: 'AI Content Studio', icon: Sparkles },
     { key: 'calendar', label: 'Kalender Konten', icon: Calendar },
     { key: 'publishing', label: 'Monitor Antrean', icon: Activity },
     { key: 'media', label: 'Pustaka Media', icon: ImageIcon },

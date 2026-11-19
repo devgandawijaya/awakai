@@ -1,6 +1,7 @@
 <?php
 
 use App\Core\Responses\ApiResponse;
+use App\Modules\AI\Controllers\AIController;
 use App\Modules\Auth\Controllers\AuthController;
 use App\Modules\Brand\Controllers\BrandController;
 use App\Modules\Calendar\Controllers\CalendarController;
@@ -109,6 +110,17 @@ Route::prefix('v1')->group(function () {
                 Route::get('/jobs', [PublishingController::class, 'index']);
                 Route::get('/jobs/{id}', [PublishingController::class, 'show']);
                 Route::get('/stats', [PublishingController::class, 'stats']);
+            });
+
+            // AI Content Studio (Phase 5)
+            Route::prefix('ai')->group(function () {
+                Route::post('/generate/caption', [AIController::class, 'generateCaption']);
+                Route::post('/generate/hashtags', [AIController::class, 'generateHashtags']);
+                Route::post('/generate/ideas', [AIController::class, 'generateIdeas']);
+                Route::post('/generate/script', [AIController::class, 'generateScript']);
+                Route::post('/generate/repurpose', [AIController::class, 'repurpose']);
+                Route::get('/models', [AIController::class, 'models']);
+                Route::get('/credits', [AIController::class, 'credits']);
             });
         });
     });
