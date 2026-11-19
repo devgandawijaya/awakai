@@ -20,6 +20,9 @@ class ConsoleKernel extends BaseConsoleKernel
 
         // Scan and dispatch scheduled posts every minute
         $schedule->command('publishing:dispatch-scheduled')->everyMinute();
+
+        // Sync social media platform metrics every 6 hours
+        $schedule->command('analytics:sync-metrics')->everySixHours()->withoutOverlapping();
     }
 
     /**
@@ -31,6 +34,7 @@ class ConsoleKernel extends BaseConsoleKernel
         $this->commands([
             \App\Modules\Social\Commands\RefreshSocialTokensCommand::class,
             \App\Modules\Publishing\Commands\DispatchScheduledPostsCommand::class,
+            \App\Modules\Analytics\Commands\SyncPlatformMetricsCommand::class,
         ]);
 
         require base_path('routes/console.php');

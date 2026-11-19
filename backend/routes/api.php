@@ -2,6 +2,7 @@
 
 use App\Core\Responses\ApiResponse;
 use App\Modules\AI\Controllers\AIController;
+use App\Modules\Analytics\Controllers\AnalyticsController;
 use App\Modules\Approval\Controllers\ApprovalController;
 use App\Modules\Auth\Controllers\AuthController;
 use App\Modules\Brand\Controllers\BrandController;
@@ -78,14 +79,11 @@ Route::prefix('v1')->group(function () {
                 Route::post('/folders', [MediaController::class, 'createFolder']);
             });
 
-            // Content Management & Workflow Approval (Phase 2 & Phase 6)
             Route::prefix('content')->group(function () {
                 Route::get('/posts', [ContentPostController::class, 'index']);
                 Route::post('/posts', [ContentPostController::class, 'store']);
                 Route::get('/posts/{id}', [ContentPostController::class, 'show']);
                 Route::delete('/posts/{id}', [ContentPostController::class, 'destroy']);
-
-                // Workflow & Review (Phase 6)
                 Route::post('/posts/{id}/submit-approval', [ApprovalController::class, 'submitApproval']);
                 Route::post('/posts/{id}/review', [ApprovalController::class, 'review']);
                 Route::get('/posts/{id}/timeline', [ApprovalController::class, 'timeline']);
@@ -140,6 +138,20 @@ Route::prefix('v1')->group(function () {
                 Route::post('/read-all', [NotificationController::class, 'markAllAsRead']);
                 Route::get('/preferences', [NotificationController::class, 'getPreferences']);
                 Route::put('/preferences', [NotificationController::class, 'updatePreferences']);
+            });
+
+            // Analytics & Reporting Engine (Phase 7)
+            Route::prefix('analytics')->group(function () {
+                Route::get('/overview', [AnalyticsController::class, 'overview']);
+                Route::get('/platforms', [AnalyticsController::class, 'platforms']);
+                Route::get('/time-series', [AnalyticsController::class, 'timeSeries']);
+                Route::get('/top-posts', [AnalyticsController::class, 'topPosts']);
+                Route::get('/reports', [AnalyticsController::class, 'reports']);
+                Route::post('/reports/generate', [AnalyticsController::class, 'generateReport']);
+                Route::get('/reports/{id}/download', [AnalyticsController::class, 'downloadReport']);
+                Route::post('/export/pdf', [AnalyticsController::class, 'exportPdf']);
+                Route::post('/export/excel', [AnalyticsController::class, 'exportExcel']);
+                Route::post('/sync-now', [AnalyticsController::class, 'syncNow']);
             });
         });
     });

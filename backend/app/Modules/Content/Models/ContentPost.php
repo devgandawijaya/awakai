@@ -58,4 +58,9 @@ class ContentPost extends Model
             ->withPivot('display_order')
             ->orderByPivot('display_order', 'asc');
     }
+
+    public function metrics(): HasMany
+    {
+        return $this->hasMany(\App\Modules\Analytics\Models\PostMetric::class, 'content_post_id');
+    }
 }
