@@ -31,6 +31,7 @@ class HttpKernel extends BaseHttpKernel
         'auth' => \Illuminate\Auth\Middleware\Authenticate::class,
         'auth.sanctum' => \Laravel\Sanctum\Http\Middleware\EnsureFrontendRequestsAreStateful::class,
         'tenant.context' => \App\Core\Middleware\EnsureValidCompanyContext::class,
+        'tenant.quota' => \App\Core\Middleware\CheckTenantQuota::class,
         'role.permission' => \App\Core\Middleware\RoleOrPermissionMiddleware::class,
     ];
 }

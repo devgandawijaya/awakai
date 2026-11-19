@@ -5,6 +5,8 @@ use App\Modules\AI\Controllers\AIController;
 use App\Modules\Analytics\Controllers\AnalyticsController;
 use App\Modules\Approval\Controllers\ApprovalController;
 use App\Modules\Auth\Controllers\AuthController;
+use App\Modules\Billing\Controllers\BillingController;
+use App\Modules\Billing\Controllers\PaymentWebhookController;
 use App\Modules\Brand\Controllers\BrandController;
 use App\Modules\Calendar\Controllers\CalendarController;
 use App\Modules\Company\Controllers\CompanyController;
@@ -42,6 +44,9 @@ Route::prefix('v1')->group(function () {
     // Public OAuth Callback from third-party social providers
     Route::get('/social/oauth/{platform}/callback', [SocialOAuthController::class, 'callback']);
 
+    // Public Payment Gateway Webhooks (Midtrans, Xendit, Stripe)
+    Route::post('/billing/webhook/{gateway}', [PaymentWebhookController::class, 'handle']);
+
     // Authenticated Global Routes (Stateless Sanctum Bearer Token)
     Route::middleware('auth:sanctum')->group(function () {
         Route::prefix('auth')->group(function () {
@@ -64,7 +69,7 @@ Route::prefix('v1')->group(function () {
             // Brand Management (Phase 2)
             Route::prefix('brands')->group(function () {
                 Route::get('/', [BrandController::class, 'index']);
-                Route::post('/', [BrandController::class, 'store']);
+                Route::post('/', [BrandController::class, 'store'])->middleware('tenant.quota:brands');
                 Route::put('/{id}', [BrandController::class, 'update']);
                 Route::delete('/{id}', [BrandController::class, 'destroy']);
             });
@@ -72,7 +77,7 @@ Route::prefix('v1')->group(function () {
             // Media Asset Management & Pipeline (Phase 2)
             Route::prefix('media')->group(function () {
                 Route::get('/assets', [MediaController::class, 'index']);
-                Route::post('/upload', [MediaController::class, 'upload']);
+                Route::post('/upload', [MediaController::class, 'upload'])->middleware('tenant.quota:storage');
                 Route::get('/assets/{id}', [MediaController::class, 'show']);
                 Route::delete('/{id}', [MediaController::class, 'destroy']);
                 Route::get('/folders', [MediaController::class, 'folders']);
@@ -104,7 +109,7 @@ Route::prefix('v1')->group(function () {
             Route::prefix('social')->group(function () {
                 Route::get('/oauth/{platform}/redirect', [SocialOAuthController::class, 'redirect']);
                 Route::get('/accounts', [SocialAccountController::class, 'index']);
-                Route::post('/accounts/telegram', [SocialAccountController::class, 'connectTelegram']);
+                Route::post('/accounts/telegram', [SocialAccountController::class, 'connectTelegram'])->middleware('tenant.quota:social_accounts');
                 Route::post('/accounts/{id}/health-check', [SocialAccountController::class, 'healthCheck']);
                 Route::delete('/accounts/{id}', [SocialAccountController::class, 'destroy']);
                 Route::get('/guides', [SocialAccountController::class, 'guides']);
@@ -112,7 +117,7 @@ Route::prefix('v1')->group(function () {
 
             // Publishing Engine & Queue Execution (Phase 4)
             Route::prefix('publishing')->group(function () {
-                Route::post('/publish-now', [PublishingController::class, 'publishNow']);
+                Route::post('/publish-now', [PublishingController::class, 'publishNow'])->middleware('tenant.quota:posts');
                 Route::post('/jobs/{jobId}/retry', [PublishingController::class, 'retry']);
                 Route::post('/jobs/{jobId}/cancel', [PublishingController::class, 'cancel']);
                 Route::get('/jobs', [PublishingController::class, 'index']);
@@ -152,6 +157,16 @@ Route::prefix('v1')->group(function () {
                 Route::post('/export/pdf', [AnalyticsController::class, 'exportPdf']);
                 Route::post('/export/excel', [AnalyticsController::class, 'exportExcel']);
                 Route::post('/sync-now', [AnalyticsController::class, 'syncNow']);
+            });
+
+            // SaaS Subscription, Quota & Billing Engine (Phase 8)
+            Route::prefix('billing')->group(function () {
+                Route::get('/plans', [BillingController::class, 'plans']);
+                Route::get('/subscription', [BillingController::class, 'subscription']);
+                Route::post('/checkout', [BillingController::class, 'checkout']);
+                Route::post('/cancel', [BillingController::class, 'cancel']);
+                Route::get('/invoices', [BillingController::class, 'invoices']);
+                Route::get('/invoices/{id}/download', [BillingController::class, 'downloadInvoice']);
             });
         });
     });
