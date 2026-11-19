@@ -1,0 +1,264 @@
+version: '3.8'
+
+services:
+  # 1. Frontend React + Vite SPA Development Server
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+    container_name: awak-frontend
+    restart: unless-stopped
+    ports:
+      - "${FORWARD_FRONTEND_PORT:-3000}:3000"
+    volumes:
+      - ./frontend:/app
+      - /app/node_modules
+    environment:
+      - VITE_API_BASE_URL=${VITE_API_BASE_URL:-http://localhost/api/v1}
+      - VITE_APP_NAME=${APP_NAME:-AwakAi}
+    networks:
+      - awak-network
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://localhost:3000"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+      start_period: 20s
+
+  # 2. Backend Laravel PHP-FPM Service (API)
+  backend:
+    build:
+      context: .
+      dockerfile: infrastructure/docker/backend/Dockerfile
+    container_name: awak-backend
+    restart: unless-stopped
+    working_dir: /var/www/backend
+    volumes:
+      - ./backend:/var/www/backend
+    environment:
+      - APP_NAME=${APP_NAME:-AwakAi}
+      - APP_ENV=${APP_ENV:-local}
+      - APP_KEY=${APP_KEY}
+      - APP_DEBUG=${APP_DEBUG:-true}
+      - APP_URL=${APP_URL:-http://localhost}
+      - DB_CONNECTION=pgsql
+      - DB_HOST=postgres
+      - DB_PORT=5432
+      - DB_DATABASE=${DB_DATABASE:-awakai_db}
+      - DB_USERNAME=${DB_USERNAME:-awakai_user}
+      - DB_PASSWORD=${DB_PASSWORD:-awakai_secret}
+      - REDIS_HOST=redis
+      - REDIS_PORT=6379
+      - QUEUE_CONNECTION=redis
+      - CACHE_STORE=redis
+      - SESSION_DRIVER=redis
+      - AWS_ENDPOINT=${AWS_ENDPOINT:-http://minio:9000}
+      - AWS_ACCESS_KEY_ID=${AWS_ACCESS_KEY_ID:-awakai_minio_admin}
+      - AWS_SECRET_ACCESS_KEY=${AWS_SECRET_ACCESS_KEY:-awakai_minio_secret}
+      - AWS_DEFAULT_REGION=${AWS_DEFAULT_REGION:-us-east-1}
+      - AWS_BUCKET=${AWS_BUCKET:-awakai-media}
+      - AWS_USE_PATH_STYLE_ENDPOINT=true
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    networks:
+      - awak-network
+    healthcheck:
+      test: ["CMD-SHELL", "php-fpm -t || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+
+  # 3. Nginx Gateway & Reverse Proxy
+  nginx:
+    image: nginx:1.25-alpine
+    container_name: awak-nginx
+    restart: unless-stopped
+    ports:
+      - "${FORWARD_HTTP_PORT:-80}:80"
+      - "${FORWARD_HTTPS_PORT:-443}:443"
+    volumes:
+      - ./infrastructure/nginx/default.conf:/etc/nginx/conf.d/default.conf:ro
+      - ./backend:/var/www/backend:ro
+    depends_on:
+      - backend
+      - frontend
+    networks:
+      - awak-network
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://localhost/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+
+  # 4. PostgreSQL 15 Relational Database
+  postgres:
+    image: postgres:15-alpine
+    container_name: awak-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${DB_DATABASE:-awakai_db}
+      POSTGRES_USER: ${DB_USERNAME:-awakai_user}
+      POSTGRES_PASSWORD: ${DB_PASSWORD:-awakai_secret}
+    ports:
+      - "${FORWARD_DB_PORT:-5432}:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    networks:
+      - awak-network
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${DB_USERNAME:-awakai_user} -d ${DB_DATABASE:-awakai_db}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+
+  # 5. Redis 7 In-Memory Cache & Queue Broker
+  redis:
+    image: redis:7.2-alpine
+    container_name: awak-redis
+    restart: unless-stopped
+    command: redis-server --appendonly yes --requirepass ${REDIS_PASSWORD:-awakai_redis_secret}
+    ports:
+      - "${FORWARD_REDIS_PORT:-6379}:6379"
+    volumes:
+      - redisdata:/data
+    networks:
+      - awak-network
+    healthcheck:
+      test: ["CMD", "redis-cli", "-a", "${REDIS_PASSWORD:-awakai_redis_secret}", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 3
+      start_period: 5s
+
+  # 6. Laravel Horizon (Asynchronous Queue Workers per Platform)
+  horizon:
+    build:
+      context: .
+      dockerfile: infrastructure/docker/backend/Dockerfile
+    container_name: awak-horizon
+    restart: unless-stopped
+    working_dir: /var/www/backend
+    command: ["php", "artisan", "horizon"]
+    volumes:
+      - ./backend:/var/www/backend
+    environment:
+      - APP_ENV=${APP_ENV:-local}
+      - DB_CONNECTION=pgsql
+      - DB_HOST=postgres
+      - DB_PORT=5432
+      - DB_DATABASE=${DB_DATABASE:-awakai_db}
+      - DB_USERNAME=${DB_USERNAME:-awakai_user}
+      - DB_PASSWORD=${DB_PASSWORD:-awakai_secret}
+      - REDIS_HOST=redis
+      - REDIS_PORT=6379
+      - REDIS_PASSWORD=${REDIS_PASSWORD:-awakai_redis_secret}
+      - QUEUE_CONNECTION=redis
+    depends_on:
+      backend:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      postgres:
+        condition: service_healthy
+    networks:
+      - awak-network
+    healthcheck:
+      test: ["CMD-SHELL", "php artisan horizon:status | grep -q 'running' || exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+      start_period: 15s
+
+  # 7. Laravel Scheduler (Cron Jobs for Publishing, Tokens & Analytics)
+  scheduler:
+    build:
+      context: .
+      dockerfile: infrastructure/docker/backend/Dockerfile
+    container_name: awak-scheduler
+    restart: unless-stopped
+    working_dir: /var/www/backend
+    command: ["php", "artisan", "schedule:work"]
+    volumes:
+      - ./backend:/var/www/backend
+    environment:
+      - APP_ENV=${APP_ENV:-local}
+      - DB_CONNECTION=pgsql
+      - DB_HOST=postgres
+      - DB_PORT=5432
+      - DB_DATABASE=${DB_DATABASE:-awakai_db}
+      - DB_USERNAME=${DB_USERNAME:-awakai_user}
+      - DB_PASSWORD=${DB_PASSWORD:-awakai_secret}
+      - REDIS_HOST=redis
+      - REDIS_PORT=6379
+      - REDIS_PASSWORD=${REDIS_PASSWORD:-awakai_redis_secret}
+    depends_on:
+      backend:
+        condition: service_healthy
+    networks:
+      - awak-network
+    healthcheck:
+      test: ["CMD-SHELL", "ps aux | grep -q '[s]chedule:work' || exit 1"]
+      interval: 20s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+
+  # 8. MinIO S3-Compatible Object Storage (Local Development)
+  minio:
+    image: minio/minio:RELEASE.2024-05-10T01-41-38Z
+    container_name: awak-minio
+    restart: unless-stopped
+    command: server /data --console-address ":9001"
+    environment:
+      MINIO_ROOT_USER: ${AWS_ACCESS_KEY_ID:-awakai_minio_admin}
+      MINIO_ROOT_PASSWORD: ${AWS_SECRET_ACCESS_KEY:-awakai_minio_secret}
+    ports:
+      - "${FORWARD_MINIO_PORT:-9002}:9000"
+      - "${FORWARD_MINIO_CONSOLE_PORT:-9003}:9001"
+    volumes:
+      - miniodata:/data
+    networks:
+      - awak-network
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:9000/minio/health/live"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+
+  # MinIO Bucket Auto-Creation Helper (Runs once at startup)
+  minio-init:
+    image: minio/mc:RELEASE.2024-05-09T17-04-24Z
+    container_name: awak-minio-init
+    depends_on:
+      minio:
+        condition: service_healthy
+    entrypoint: >
+      /bin/sh -c "
+      /usr/bin/mc alias set localminio http://minio:9000 ${AWS_ACCESS_KEY_ID:-awakai_minio_admin} ${AWS_SECRET_ACCESS_KEY:-awakai_minio_secret};
+      /usr/bin/mc mb --ignore-existing localminio/${AWS_BUCKET:-awakai-media};
+      /usr/bin/mc anonymous set download localminio/${AWS_BUCKET:-awakai-media}/thumbnails;
+      /usr/bin/mc anonymous set download localminio/${AWS_BUCKET:-awakai-media}/processed;
+      exit 0;
+      "
+    networks:
+      - awak-network
+
+networks:
+  awak-network:
+    name: awak-network
+    driver: bridge
+
+volumes:
+  pgdata:
+    driver: local
+  redisdata:
+    driver: local
+  miniodata:
+    driver: local

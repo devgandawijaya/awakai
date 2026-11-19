@@ -1,0 +1,39 @@
+# Environment files
+.env
+.env.backup
+.env.production
+backend/.env
+backend/.env.backup
+
+# Dependencies
+node_modules/
+frontend/node_modules/
+backend/vendor/
+vendor/
+
+# Build artifacts
+frontend/dist/
+frontend/dist-ssr/
+*.local
+
+# Storage & Logs
+backend/storage/*.key
+backend/storage/logs/*
+backend/storage/framework/cache/*
+backend/storage/framework/sessions/*
+backend/storage/framework/views/*
+!backend/storage/framework/cache/.gitkeep
+!backend/storage/framework/sessions/.gitkeep
+!backend/storage/framework/views/.gitkeep
+!backend/storage/logs/.gitkeep
+
+# System & IDE files
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
+*.suo
+*.ntvs*
+*.njsproj
+*.sln
+*.sw?

@@ -1,0 +1,45 @@
+export interface User {
+  id: string;
+  name: string;
+  email: string;
+  avatar_url?: string | null;
+  is_super_admin?: boolean;
+}
+
+export interface Company {
+  id: string;
+  name: string;
+  slug: string;
+  logo_url?: string | null;
+  timezone?: string;
+  role?: string;
+  role_display?: string;
+  permissions?: string[];
+}
+
+export interface QuotaStats {
+  used_brands: number;
+  max_brands?: number;
+  used_social_accounts: number;
+  max_social_accounts?: number;
+  used_team_members: number;
+  max_team_members?: number;
+  used_storage_bytes: number;
+  max_storage_bytes?: number;
+  used_monthly_posts: number;
+  ai_credit_balance: number;
+}
+
+export interface ApiResponse<T = any> {
+  success: boolean;
+  message: string;
+  data: T;
+  meta?: {
+    current_page: number;
+    per_page: number;
+    total: number;
+    last_page: number;
+  };
+  error_code?: string;
+  errors?: Record<string, string[]>;
+}

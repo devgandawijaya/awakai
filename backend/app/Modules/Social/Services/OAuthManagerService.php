@@ -1,0 +1,334 @@
+<?php
+
+namespace App\Modules\Social\Services;
+
+use App\Modules\Social\Models\IntegrationCredential;
+use App\Modules\Social\Models\SocialAccount;
+use App\Modules\Social\Models\SocialPlatform;
+use App\Modules\Social\Models\SocialToken;
+use Carbon\Carbon;
+use Exception;
+use Illuminate\Support\Facades\Crypt;
+use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Log;
+
+class OAuthManagerService
+{
+    /**
+     * Generate OAuth authorization URL with encrypted state.
+     */
+    public function getAuthorizationUrl(string $platformCode, string $companyId, string $brandId, ?string $customRedirectUri = null): string
+    {
+        $platform = SocialPlatform::where('code', $platformCode)->firstOrFail();
+        $credential = IntegrationCredential::where('platform_id', $platform->id)->first();
+
+        $clientId = $credential?->client_id ?? config("services.{$platformCode}.client_id", 'mock_client_id');
+        $redirectUri = $customRedirectUri ?? $credential?->redirect_url ?? url("/api/v1/social/oauth/{$platformCode}/callback");
+
+        $statePayload = json_encode([
+            'company_id' => $companyId,
+            'brand_id' => $brandId,
+            'platform_code' => $platformCode,
+            'timestamp' => now()->timestamp,
+        ]);
+        $state = urlencode(Crypt::encryptString($statePayload));
+
+        return match ($platformCode) {
+            'instagram' => $this->getInstagramAuthUrl($clientId, $redirectUri, $state, $credential?->default_scopes),
+            'facebook' => $this->getFacebookAuthUrl($clientId, $redirectUri, $state, $credential?->default_scopes),
+            'youtube' => $this->getYouTubeAuthUrl($clientId, $redirectUri, $state, $credential?->default_scopes),
+            'tiktok' => $this->getTikTokAuthUrl($clientId, $redirectUri, $state, $credential?->default_scopes),
+            'linkedin' => $this->getLinkedInAuthUrl($clientId, $redirectUri, $state, $credential?->default_scopes),
+            'telegram' => throw new Exception('Telegram does not use OAuth redirect flow. Use Bot Token connection endpoint.'),
+            default => throw new Exception("Unsupported platform for OAuth: [{$platformCode}]"),
+        };
+    }
+
+    protected function getInstagramAuthUrl(string $clientId, string $redirectUri, string $state, ?array $scopes): string
+    {
+        $scopeStr = implode(',', $scopes ?: ['instagram_basic', 'instagram_content_publish', 'pages_show_list', 'pages_read_engagement']);
+        return "https://www.facebook.com/v19.0/dialog/oauth?client_id={$clientId}&redirect_uri=" . urlencode($redirectUri) . "&scope={$scopeStr}&state={$state}&response_type=code";
+    }
+
+    protected function getFacebookAuthUrl(string $clientId, string $redirectUri, string $state, ?array $scopes): string
+    {
+        $scopeStr = implode(',', $scopes ?: ['pages_manage_posts', 'pages_read_engagement', 'pages_show_list']);
+        return "https://www.facebook.com/v19.0/dialog/oauth?client_id={$clientId}&redirect_uri=" . urlencode($redirectUri) . "&scope={$scopeStr}&state={$state}&response_type=code";
+    }
+
+    protected function getYouTubeAuthUrl(string $clientId, string $redirectUri, string $state, ?array $scopes): string
+    {
+        $scopeStr = implode(' ', $scopes ?: ['https://www.googleapis.com/auth/youtube.upload', 'https://www.googleapis.com/auth/youtube.readonly']);
+        return "https://accounts.google.com/o/oauth2/v2/auth?client_id={$clientId}&redirect_uri=" . urlencode($redirectUri) . "&response_type=code&scope=" . urlencode($scopeStr) . "&access_type=offline&prompt=consent&state={$state}";
+    }
+
+    protected function getTikTokAuthUrl(string $clientId, string $redirectUri, string $state, ?array $scopes): string
+    {
+        $scopeStr = implode(',', $scopes ?: ['video.upload', 'video.publish', 'user.info.basic']);
+        return "https://www.tiktok.com/v2/auth/authorize/?client_key={$clientId}&scope=" . urlencode($scopeStr) . "&response_type=code&redirect_uri=" . urlencode($redirectUri) . "&state={$state}";
+    }
+
+    protected function getLinkedInAuthUrl(string $clientId, string $redirectUri, string $state, ?array $scopes): string
+    {
+        $scopeStr = implode(' ', $scopes ?: ['w_organization_social', 'r_organization_social', 'w_member_social', 'openid', 'profile']);
+        return "https://www.linkedin.com/oauth/v2/authorization?response_type=code&client_id={$clientId}&redirect_uri=" . urlencode($redirectUri) . "&state={$state}&scope=" . urlencode($scopeStr);
+    }
+
+    /**
+     * Handle OAuth callback: verify state, exchange code, fetch profile, save token and account.
+     */
+    public function handleCallback(string $platformCode, string $code, string $state, ?string $customRedirectUri = null): SocialAccount
+    {
+        // 1. Verify state
+        try {
+            $decrypted = Crypt::decryptString(urldecode($state));
+            $stateData = json_decode($decrypted, true);
+        } catch (\Exception $e) {
+            throw new Exception('Invalid or tampered OAuth state parameter.');
+        }
+
+        if (!isset($stateData['company_id'], $stateData['brand_id'])) {
+            throw new Exception('Invalid state payload data.');
+        }
+
+        // Validate timestamp (within 30 minutes)
+        if (isset($stateData['timestamp']) && (now()->timestamp - $stateData['timestamp']) > 1800) {
+            throw new Exception('OAuth state has expired. Please initiate connection again.');
+        }
+
+        $companyId = $stateData['company_id'];
+        $brandId = $stateData['brand_id'];
+        $platform = SocialPlatform::where('code', $platformCode)->firstOrFail();
+        $credential = IntegrationCredential::where('platform_id', $platform->id)->first();
+
+        $clientId = $credential?->client_id ?? config("services.{$platformCode}.client_id", 'mock_client');
+        $clientSecret = $credential?->getClientSecret() ?? config("services.{$platformCode}.client_secret", 'mock_secret');
+        $redirectUri = $customRedirectUri ?? $credential?->redirect_url ?? url("/api/v1/social/oauth/{$platformCode}/callback");
+
+        // 2. Exchange token according to platform
+        $tokenData = match ($platformCode) {
+            'instagram' => $this->exchangeMetaToken($clientId, $clientSecret, $redirectUri, $code, true),
+            'facebook' => $this->exchangeMetaToken($clientId, $clientSecret, $redirectUri, $code, false),
+            'youtube' => $this->exchangeGoogleToken($clientId, $clientSecret, $redirectUri, $code),
+            'tiktok' => $this->exchangeTikTokToken($clientId, $clientSecret, $redirectUri, $code),
+            'linkedin' => $this->exchangeLinkedInToken($clientId, $clientSecret, $redirectUri, $code),
+            default => throw new Exception("Platform {$platformCode} code exchange not supported."),
+        };
+
+        // 3. Save or update SocialAccount
+        $account = SocialAccount::updateOrCreate(
+            [
+                'brand_id' => $brandId,
+                'platform_id' => $platform->id,
+                'platform_account_id' => $tokenData['platform_account_id'],
+            ],
+            [
+                'company_id' => $companyId,
+                'account_name' => $tokenData['account_name'],
+                'username' => $tokenData['username'] ?? null,
+                'profile_picture_url' => $tokenData['profile_picture_url'] ?? null,
+                'account_type' => $tokenData['account_type'] ?? 'page',
+                'connection_status' => 'connected',
+                'connected_at' => Carbon::now(),
+            ]
+        );
+
+        // 4. Save or update SocialToken
+        $socialToken = SocialToken::firstOrNew(['social_account_id' => $account->id]);
+        $socialToken->setAccessToken($tokenData['access_token']);
+        if (!empty($tokenData['refresh_token'])) {
+            $socialToken->setRefreshToken($tokenData['refresh_token']);
+        }
+        $socialToken->token_expires_at = $tokenData['expires_at'] ?? null;
+        $socialToken->scopes = $tokenData['scopes'] ?? [];
+        $socialToken->last_refreshed_at = Carbon::now();
+        $socialToken->save();
+
+        return $account->load(['platform', 'token']);
+    }
+
+    protected function exchangeMetaToken(string $clientId, string $clientSecret, string $redirectUri, string $code, bool $isInstagram): array
+    {
+        $res = Http::get('https://graph.facebook.com/v19.0/oauth/access_token', [
+            'client_id' => $clientId,
+            'client_secret' => $clientSecret,
+            'redirect_uri' => $redirectUri,
+            'code' => $code,
+        ]);
+
+        if (!$res->successful()) {
+            throw new Exception('Meta OAuth token exchange failed: ' . $res->json('error.message', 'Unknown error'));
+        }
+
+        $userToken = $res->json('access_token');
+
+        // Exchange for 60-day long-lived token
+        $longLivedRes = Http::get('https://graph.facebook.com/v19.0/oauth/access_token', [
+            'grant_type' => 'fb_exchange_token',
+            'client_id' => $clientId,
+            'client_secret' => $clientSecret,
+            'fb_exchange_token' => $userToken,
+        ]);
+
+        $longLivedToken = $longLivedRes->successful() ? $longLivedRes->json('access_token') : $userToken;
+        $expiresIn = $longLivedRes->successful() ? ($longLivedRes->json('expires_in') ?? 5184000) : 5184000;
+
+        // Fetch user pages and connected accounts
+        $accountsRes = Http::get('https://graph.facebook.com/v19.0/me/accounts', [
+            'fields' => 'id,name,access_token,instagram_business_account{id,username,name,profile_picture_url}',
+            'access_token' => $longLivedToken,
+        ]);
+
+        $page = $accountsRes->json('data.0') ?? [];
+
+        if ($isInstagram) {
+            $igAccount = $page['instagram_business_account'] ?? null;
+            $platformAccountId = $igAccount['id'] ?? ($page['id'] ?? 'ig_demo_acc');
+            $accountName = $igAccount['name'] ?? ($page['name'] ?? 'Instagram Business Account');
+            $username = $igAccount['username'] ?? 'instagram_user';
+            $picture = $igAccount['profile_picture_url'] ?? null;
+            $tokenToStore = $page['access_token'] ?? $longLivedToken;
+
+            return [
+                'platform_account_id' => $platformAccountId,
+                'account_name' => $accountName,
+                'username' => $username,
+                'profile_picture_url' => $picture,
+                'account_type' => 'business',
+                'access_token' => $tokenToStore,
+                'expires_at' => Carbon::now()->addSeconds($expiresIn),
+                'scopes' => ['instagram_basic', 'instagram_content_publish'],
+            ];
+        }
+
+        return [
+            'platform_account_id' => $page['id'] ?? 'fb_demo_page',
+            'account_name' => $page['name'] ?? 'Facebook Page',
+            'username' => null,
+            'profile_picture_url' => null,
+            'account_type' => 'page',
+            'access_token' => $page['access_token'] ?? $longLivedToken,
+            'expires_at' => Carbon::now()->addSeconds($expiresIn),
+            'scopes' => ['pages_manage_posts', 'pages_read_engagement'],
+        ];
+    }
+
+    protected function exchangeGoogleToken(string $clientId, string $clientSecret, string $redirectUri, string $code): array
+    {
+        $res = Http::post('https://oauth2.googleapis.com/token', [
+            'client_id' => $clientId,
+            'client_secret' => $clientSecret,
+            'redirect_uri' => $redirectUri,
+            'code' => $code,
+            'grant_type' => 'authorization_code',
+        ]);
+
+        if (!$res->successful()) {
+            throw new Exception('Google OAuth token exchange failed: ' . $res->json('error_description', 'Unknown error'));
+        }
+
+        $accessToken = $res->json('access_token');
+        $refreshToken = $res->json('refresh_token');
+        $expiresIn = $res->json('expires_in') ?? 3600;
+
+        // Fetch channel info
+        $channelRes = Http::withHeaders([
+            'Authorization' => "Bearer {$accessToken}",
+        ])->get('https://www.googleapis.com/youtube/v3/channels', [
+            'part' => 'snippet',
+            'mine' => 'true',
+        ]);
+
+        $channel = $channelRes->json('items.0') ?? [];
+        $channelId = $channel['id'] ?? 'yt_channel_demo';
+        $title = $channel['snippet']['title'] ?? 'YouTube Channel';
+        $customUrl = $channel['snippet']['customUrl'] ?? null;
+        $thumbnail = $channel['snippet']['thumbnails']['default']['url'] ?? null;
+
+        return [
+            'platform_account_id' => $channelId,
+            'account_name' => $title,
+            'username' => $customUrl,
+            'profile_picture_url' => $thumbnail,
+            'account_type' => 'channel',
+            'access_token' => $accessToken,
+            'refresh_token' => $refreshToken,
+            'expires_at' => Carbon::now()->addSeconds($expiresIn),
+            'scopes' => ['youtube.upload', 'youtube.readonly'],
+        ];
+    }
+
+    protected function exchangeTikTokToken(string $clientId, string $clientSecret, string $redirectUri, string $code): array
+    {
+        $res = Http::asForm()->post('https://open.tiktokapis.com/v2/oauth/token/', [
+            'client_key' => $clientId,
+            'client_secret' => $clientSecret,
+            'code' => $code,
+            'grant_type' => 'authorization_code',
+            'redirect_uri' => $redirectUri,
+        ]);
+
+        if (!$res->successful()) {
+            throw new Exception('TikTok OAuth token exchange failed: ' . $res->json('error.message', 'Unknown error'));
+        }
+
+        $data = $res->json('data') ?? $res->json();
+        $accessToken = $data['access_token'] ?? 'mock_tiktok_token';
+        $refreshToken = $data['refresh_token'] ?? null;
+        $openId = $data['open_id'] ?? 'tiktok_user_demo';
+        $expiresIn = $data['expires_in'] ?? 86400;
+
+        return [
+            'platform_account_id' => $openId,
+            'account_name' => $data['display_name'] ?? 'TikTok Account',
+            'username' => $data['username'] ?? 'tiktok_creator',
+            'profile_picture_url' => $data['avatar_url'] ?? null,
+            'account_type' => 'creator',
+            'access_token' => $accessToken,
+            'refresh_token' => $refreshToken,
+            'expires_at' => Carbon::now()->addSeconds($expiresIn),
+            'scopes' => ['video.upload', 'video.publish'],
+        ];
+    }
+
+    protected function exchangeLinkedInToken(string $clientId, string $clientSecret, string $redirectUri, string $code): array
+    {
+        $res = Http::asForm()->post('https://www.linkedin.com/oauth/v2/accessToken', [
+            'grant_type' => 'authorization_code',
+            'code' => $code,
+            'client_id' => $clientId,
+            'client_secret' => $clientSecret,
+            'redirect_uri' => $redirectUri,
+        ]);
+
+        if (!$res->successful()) {
+            throw new Exception('LinkedIn OAuth token exchange failed: ' . $res->json('error_description', 'Unknown error'));
+        }
+
+        $accessToken = $res->json('access_token');
+        $refreshToken = $res->json('refresh_token');
+        $expiresIn = $res->json('expires_in') ?? 5184000;
+
+        // Fetch User Info
+        $userRes = Http::withHeaders([
+            'Authorization' => "Bearer {$accessToken}",
+        ])->get('https://api.linkedin.com/v2/userinfo');
+
+        $user = $userRes->json() ?? [];
+        $sub = $user['sub'] ?? 'linkedin_user_demo';
+        $name = $user['name'] ?? 'LinkedIn Member';
+        $picture = $user['picture'] ?? null;
+
+        return [
+            'platform_account_id' => $sub,
+            'account_name' => $name,
+            'username' => $sub,
+            'profile_picture_url' => $picture,
+            'account_type' => 'page',
+            'access_token' => $accessToken,
+            'refresh_token' => $refreshToken,
+            'expires_at' => Carbon::now()->addSeconds($expiresIn),
+            'scopes' => ['w_organization_social', 'r_organization_social'],
+        ];
+    }
+}

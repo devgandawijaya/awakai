@@ -1,0 +1,238 @@
+<?php
+
+namespace App\Modules\Auth\Services;
+
+use App\Modules\Auth\Models\LoginHistory;
+use App\Modules\Auth\Models\User;
+use App\Modules\Auth\Models\UserSession;
+use App\Modules\Company\Models\Company;
+use App\Modules\Company\Models\UsageQuota;
+use App\Modules\RBAC\Models\Role;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Str;
+use Illuminate\Validation\ValidationException;
+
+class AuthService
+{
+    /**
+     * Daftarkan pengguna baru sekaligus perusahaan perdananya.
+     */
+    public function register(array $data): array
+    {
+        return DB::transaction(function () use ($data) {
+            // 1. Buat User
+            $user = User::create([
+                'name' => $data['name'],
+                'email' => strtolower(trim($data['email'])),
+                'password_hash' => Hash::make($data['password']),
+                'status' => 'active',
+            ]);
+
+            // 2. Buat Company Perdana
+            $companyName = $data['company_name'];
+            $baseSlug = Str::slug($companyName);
+            $slug = $baseSlug;
+            $counter = 1;
+            while (Company::where('slug', $slug)->exists()) {
+                $slug = "{$baseSlug}-" . $counter++;
+            }
+
+            $company = Company::create([
+                'name' => $companyName,
+                'slug' => $slug,
+                'timezone' => $data['timezone'] ?? 'Asia/Jakarta',
+                'default_language' => $data['default_language'] ?? 'id',
+                'status' => 'active',
+            ]);
+
+            // 3. Kaitkan User ke Company sebagai Member Aktif
+            $user->companies()->attach($company->id, [
+                'id' => (string) Str::uuid(),
+                'status' => 'active',
+                'joined_at' => now(),
+            ]);
+
+            // 4. Tetapkan Peran COMPANY_OWNER ke Pengguna di Perusahaan Ini
+            $ownerRole = Role::where('name', 'company_owner')->first();
+            if ($ownerRole) {
+                DB::table('user_roles')->insert([
+                    'id' => (string) Str::uuid(),
+                    'user_id' => $user->id,
+                    'role_id' => $ownerRole->id,
+                    'company_id' => $company->id,
+                ]);
+            }
+
+            // 5. Inisialisasi Kuota Default (Free Tier)
+            UsageQuota::create([
+                'company_id' => $company->id,
+                'used_brands' => 0,
+                'used_social_accounts' => 0,
+                'used_team_members' => 1,
+                'used_storage_bytes' => 0,
+                'used_monthly_posts' => 0,
+                'reset_at' => now()->addMonth(),
+            ]);
+
+            // 6. Inisialisasi Saldo Kredit AI Awal (Bonus Free 10,000 Kredit)
+            DB::table('ai_credits')->insert([
+                'id' => (string) Str::uuid(),
+                'company_id' => $company->id,
+                'credit_balance' => 10000,
+                'total_used_credits' => 0,
+                'updated_at' => now(),
+            ]);
+
+            // 7. Terbitkan Sanctum Bearer Token
+            $token = $user->createToken('auth_token')->plainTextToken;
+
+            return [
+                'user' => [
+                    'id' => $user->id,
+                    'name' => $user->name,
+                    'email' => $user->email,
+                ],
+                'company' => [
+                    'id' => $company->id,
+                    'name' => $company->name,
+                    'slug' => $company->slug,
+                ],
+                'token' => $token,
+            ];
+        });
+    }
+
+    /**
+     * Otentikasi login pengguna.
+     */
+    public function login(string $email, string $password, string $deviceName, ?string $ip = null, ?string $userAgent = null): array
+    {
+        $normalizedEmail = strtolower(trim($email));
+        $user = User::where('email', $normalizedEmail)->first();
+
+        if (!$user || !Hash::check($password, $user->password_hash)) {
+            // Catat kegagalan login
+            if ($user) {
+                LoginHistory::create([
+                    'user_id' => $user->id,
+                    'ip_address' => $ip,
+                    'user_agent' => $userAgent,
+                    'status' => 'failed',
+                    'failure_reason' => 'Invalid password',
+                    'attempted_at' => now(),
+                ]);
+            }
+
+            throw ValidationException::withMessages([
+                'email' => ['Kredensial email atau kata sandi tidak cocok dengan data kami.'],
+            ]);
+        }
+
+        if ($user->status !== 'active') {
+            throw ValidationException::withMessages([
+                'email' => ['Akun Anda berstatus non-aktif atau sedang ditangguhkan.'],
+            ]);
+        }
+
+        // Catat login berhasil
+        LoginHistory::create([
+            'user_id' => $user->id,
+            'ip_address' => $ip,
+            'user_agent' => $userAgent,
+            'status' => 'success',
+            'attempted_at' => now(),
+        ]);
+
+        // Terbitkan Sanctum Token
+        $token = $user->createToken($deviceName ?: 'web_browser')->plainTextToken;
+
+        // Ambil daftar perusahaan tempat user terdaftar beserta perannya
+        $companies = $user->companies()
+            ->wherePivot('status', 'active')
+            ->get()
+            ->map(function ($company) use ($user) {
+                $role = DB::table('user_roles')
+                    ->join('roles', 'user_roles.role_id', '=', 'roles.id')
+                    ->where('user_roles.user_id', $user->id)
+                    ->where('user_roles.company_id', $company->id)
+                    ->select('roles.name', 'roles.display_name')
+                    ->first();
+
+                return [
+                    'id' => $company->id,
+                    'name' => $company->name,
+                    'slug' => $company->slug,
+                    'logo_url' => $company->logo_url,
+                    'role' => $role?->name ?? 'viewer',
+                    'role_display' => $role?->display_name ?? 'Viewer',
+                ];
+            });
+
+        return [
+            'user' => [
+                'id' => $user->id,
+                'name' => $user->name,
+                'email' => $user->email,
+                'avatar_url' => $user->avatar_url,
+                'is_super_admin' => $user->isSuperAdmin(),
+            ],
+            'companies' => $companies,
+            'token' => $token,
+        ];
+    }
+
+    /**
+     * Beralih ke workspace perusahaan tertentu.
+     */
+    public function switchWorkspace(User $user, string $companyId): array
+    {
+        $company = $user->companies()
+            ->where('companies.id', $companyId)
+            ->wherePivot('status', 'active')
+            ->first();
+
+        if (!$company && !$user->isSuperAdmin()) {
+            throw ValidationException::withMessages([
+                'company_id' => ['Anda tidak memiliki akses ke perusahaan ini.'],
+            ]);
+        }
+
+        if ($user->isSuperAdmin() && !$company) {
+            $company = Company::findOrFail($companyId);
+        }
+
+        // Ambil peran user di perusahaan ini
+        $role = DB::table('user_roles')
+            ->join('roles', 'user_roles.role_id', '=', 'roles.id')
+            ->where('user_roles.user_id', $user->id)
+            ->where('user_roles.company_id', $company->id)
+            ->select('roles.name', 'roles.display_name', 'roles.id as role_id')
+            ->first();
+
+        // Ambil permission
+        $permissions = [];
+        if ($user->isSuperAdmin()) {
+            $permissions = ['*'];
+        } elseif ($role) {
+            $permissions = DB::table('role_permissions')
+                ->join('permissions', 'role_permissions.permission_id', '=', 'permissions.id')
+                ->where('role_permissions.role_id', $role->role_id)
+                ->pluck('permissions.name')
+                ->toArray();
+        }
+
+        return [
+            'active_company' => [
+                'id' => $company->id,
+                'name' => $company->name,
+                'slug' => $company->slug,
+                'logo_url' => $company->logo_url,
+                'timezone' => $company->timezone,
+                'role' => $role?->name ?? 'viewer',
+                'role_display' => $role?->display_name ?? 'Viewer',
+                'permissions' => $permissions,
+            ],
+        ];
+    }
+}

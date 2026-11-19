@@ -1,0 +1,36 @@
+<?php
+
+namespace App\Core;
+
+use Illuminate\Foundation\Http\Kernel as BaseHttpKernel;
+
+class HttpKernel extends BaseHttpKernel
+{
+    /**
+     * The application's global HTTP middleware stack.
+     */
+    protected $middleware = [
+        \Illuminate\Http\Middleware\HandleCors::class,
+        \Illuminate\Foundation\Http\Middleware\ValidatePostSize::class,
+        \Illuminate\Foundation\Http\Middleware\ConvertEmptyStringsToNull::class,
+    ];
+
+    /**
+     * The application's route middleware groups.
+     */
+    protected $middlewareGroups = [
+        'api' => [
+            \Illuminate\Routing\Middleware\SubstituteBindings::class,
+        ],
+    ];
+
+    /**
+     * The application's middleware aliases.
+     */
+    protected $middlewareAliases = [
+        'auth' => \Illuminate\Auth\Middleware\Authenticate::class,
+        'auth.sanctum' => \Laravel\Sanctum\Http\Middleware\EnsureFrontendRequestsAreStateful::class,
+        'tenant.context' => \App\Core\Middleware\EnsureValidCompanyContext::class,
+        'role.permission' => \App\Core\Middleware\RoleOrPermissionMiddleware::class,
+    ];
+}
