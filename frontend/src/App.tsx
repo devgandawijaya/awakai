@@ -11,6 +11,7 @@ import { DashboardOverviewView } from './modules/dashboard/DashboardOverviewView
 import { BrandManagementView } from './modules/brand/BrandManagementView';
 import { MediaLibraryView } from './modules/media/MediaLibraryView';
 import { ContentComposerView } from './modules/content/ContentComposerView';
+import { ApprovalCenterView } from './modules/approval/ApprovalCenterView';
 import { CalendarView } from './modules/calendar/CalendarView';
 import { SocialIntegrationView } from './modules/social/SocialIntegrationView';
 import { PublishingMonitorView } from './modules/publishing/PublishingMonitorView';
@@ -79,6 +80,9 @@ export const App: React.FC = () => {
         {activeDashboardTab === 'composer' && (
           <ContentComposerView />
         )}
+        {activeDashboardTab === 'approvals' && (
+          <ApprovalCenterView />
+        )}
         {activeDashboardTab === 'ai' && (
           <AIContentStudioView />
         )}
@@ -97,7 +101,7 @@ export const App: React.FC = () => {
         {activeDashboardTab === 'settings' && (
           <BrandManagementView />
         )}
-        {!['overview', 'composer', 'ai', 'calendar', 'publishing', 'media', 'social', 'settings'].includes(activeDashboardTab) && (
+        {!['overview', 'composer', 'approvals', 'ai', 'calendar', 'publishing', 'media', 'social', 'settings'].includes(activeDashboardTab) && (
           <div className="bg-white rounded-2xl p-8 border border-slate-200 text-center max-w-xl mx-auto my-12">
             <div className="w-12 h-12 rounded-xl bg-brand-50 text-brand-600 flex items-center justify-center mx-auto mb-4">
               <span className="font-bold text-lg">⚡</span>

@@ -2,12 +2,14 @@
 
 use App\Core\Responses\ApiResponse;
 use App\Modules\AI\Controllers\AIController;
+use App\Modules\Approval\Controllers\ApprovalController;
 use App\Modules\Auth\Controllers\AuthController;
 use App\Modules\Brand\Controllers\BrandController;
 use App\Modules\Calendar\Controllers\CalendarController;
 use App\Modules\Company\Controllers\CompanyController;
 use App\Modules\Content\Controllers\ContentPostController;
 use App\Modules\Media\Controllers\MediaController;
+use App\Modules\Notification\Controllers\NotificationController;
 use App\Modules\Publishing\Controllers\PublishingController;
 use App\Modules\Social\Controllers\SocialAccountController;
 use App\Modules\Social\Controllers\SocialOAuthController;
@@ -76,15 +78,23 @@ Route::prefix('v1')->group(function () {
                 Route::post('/folders', [MediaController::class, 'createFolder']);
             });
 
-            // Content Management & Composer (Phase 2)
+            // Content Management & Workflow Approval (Phase 2 & Phase 6)
             Route::prefix('content')->group(function () {
                 Route::get('/posts', [ContentPostController::class, 'index']);
                 Route::post('/posts', [ContentPostController::class, 'store']);
                 Route::get('/posts/{id}', [ContentPostController::class, 'show']);
-                Route::post('/posts/{id}/submit-approval', [ContentPostController::class, 'submitApproval']);
-                Route::post('/posts/{id}/approve', [ContentPostController::class, 'approve']);
                 Route::delete('/posts/{id}', [ContentPostController::class, 'destroy']);
+
+                // Workflow & Review (Phase 6)
+                Route::post('/posts/{id}/submit-approval', [ApprovalController::class, 'submitApproval']);
+                Route::post('/posts/{id}/review', [ApprovalController::class, 'review']);
+                Route::get('/posts/{id}/timeline', [ApprovalController::class, 'timeline']);
+                Route::get('/posts/{id}/comments', [ApprovalController::class, 'getComments']);
+                Route::post('/posts/{id}/comments', [ApprovalController::class, 'storeComment']);
             });
+
+            // Approval Center Queue (Phase 6)
+            Route::get('/approvals/pending', [ApprovalController::class, 'pending']);
 
             // Content Calendar & Drag-and-Drop Reschedule (Phase 2)
             Route::prefix('calendar')->group(function () {
@@ -121,6 +131,15 @@ Route::prefix('v1')->group(function () {
                 Route::post('/generate/repurpose', [AIController::class, 'repurpose']);
                 Route::get('/models', [AIController::class, 'models']);
                 Route::get('/credits', [AIController::class, 'credits']);
+            });
+
+            // Multi-Channel Notifications (Phase 6)
+            Route::prefix('notifications')->group(function () {
+                Route::get('/', [NotificationController::class, 'index']);
+                Route::post('/{id}/read', [NotificationController::class, 'markAsRead']);
+                Route::post('/read-all', [NotificationController::class, 'markAllAsRead']);
+                Route::get('/preferences', [NotificationController::class, 'getPreferences']);
+                Route::put('/preferences', [NotificationController::class, 'updatePreferences']);
             });
         });
     });

@@ -14,13 +14,14 @@ import {
   Building2,
   ChevronDown,
   Coins,
-  Bell,
   Menu,
   Activity,
+  CheckSquare,
   X
 } from 'lucide-react';
 import { useAuthStore } from '../stores/authStore';
 import { useWorkspaceStore } from '../stores/workspaceStore';
+import { NotificationDropdown } from '../modules/notification/NotificationDropdown';
 import api from '../services/api';
 
 interface DashboardLayoutProps {
@@ -44,6 +45,7 @@ export const DashboardLayout: React.FC<DashboardLayoutProps> = ({
   const navigationItems = [
     { key: 'overview', label: 'Ringkasan', icon: LayoutDashboard },
     { key: 'composer', label: 'Tulis Konten', icon: PenSquare },
+    { key: 'approvals', label: 'Persetujuan Konten', icon: CheckSquare },
     { key: 'ai', label: 'AI Content Studio', icon: Sparkles },
     { key: 'calendar', label: 'Kalender Konten', icon: Calendar },
     { key: 'publishing', label: 'Monitor Antrean', icon: Activity },
@@ -231,10 +233,7 @@ export const DashboardLayout: React.FC<DashboardLayoutProps> = ({
           </div>
 
           <div className="flex items-center space-x-4">
-            <button className="relative p-2 text-slate-400 hover:text-slate-600 rounded-lg hover:bg-slate-100 transition-colors">
-              <Bell className="w-5 h-5" />
-              <span className="absolute top-1.5 right-1.5 w-2 h-2 rounded-full bg-brand-600 ring-2 ring-white" />
-            </button>
+            <NotificationDropdown onNavigate={onSelectTab} />
             <div className="h-5 w-px bg-slate-200" />
             <div className="flex items-center space-x-2">
               <div className="w-8 h-8 rounded-full bg-brand-100 text-brand-700 font-bold text-xs flex items-center justify-center">
