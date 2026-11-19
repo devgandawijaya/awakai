@@ -16,6 +16,7 @@ import {
   Coins,
   Bell,
   Menu,
+  Activity,
   X
 } from 'lucide-react';
 import { useAuthStore } from '../stores/authStore';
@@ -44,6 +45,7 @@ export const DashboardLayout: React.FC<DashboardLayoutProps> = ({
     { key: 'overview', label: 'Ringkasan', icon: LayoutDashboard },
     { key: 'composer', label: 'Tulis Konten', icon: PenSquare },
     { key: 'calendar', label: 'Kalender Konten', icon: Calendar },
+    { key: 'publishing', label: 'Monitor Antrean', icon: Activity },
     { key: 'media', label: 'Pustaka Media', icon: ImageIcon },
     { key: 'social', label: 'Akun Terhubung', icon: Share2 },
     { key: 'analytics', label: 'Analitik & Laporan', icon: BarChart3 },

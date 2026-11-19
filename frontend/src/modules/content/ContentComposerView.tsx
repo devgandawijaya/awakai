@@ -108,6 +108,75 @@ export const ContentComposerView: React.FC = () => {
     }
   };
 
+  const handlePublishNow = async () => {
+    if (!selectedBrandId) {
+      alert('Pilih brand terlebih dahulu.');
+      return;
+    }
+
+    if (!confirm('Apakah Anda yakin ingin mempublikasikan konten ini sekarang ke semua saluran resmi terhubung?')) {
+      return;
+    }
+
+    setIsSubmitting(true);
+    setFeedback(null);
+
+    try {
+      // 1. Fetch connected accounts for this brand
+      const accRes = await api.get(`/social/accounts?brand_id=${selectedBrandId}`);
+      const connectedAccounts = accRes.data.data || [];
+
+      if (connectedAccounts.length === 0) {
+        setFeedback('Tidak ditemukan akun media sosial terhubung untuk Brand ini. Hubungkan akun di menu Akun Terhubung terlebih dahulu.');
+        setIsSubmitting(false);
+        return;
+      }
+
+      // Filter accounts matching selected platforms if any
+      const matchingAccounts = selectedPlatforms.length > 0
+        ? connectedAccounts.filter((a: any) => selectedPlatforms.includes(a.platform_code))
+        : connectedAccounts;
+
+      const targetAccountIds = (matchingAccounts.length > 0 ? matchingAccounts : connectedAccounts).map((a: any) => a.id);
+
+      // 2. Save post with approved status
+      const hashtagsArr = masterHashtags.split(',').map((h) => h.trim()).filter(Boolean);
+      const variantsPayload = selectedPlatforms.map((code) => ({
+        platform_code: code,
+        caption: variantCaptions[code] || masterCaption,
+        hashtags: hashtagsArr,
+        specific_metadata: code === 'instagram' ? { first_comment: 'Link di bio!' } : {},
+      }));
+
+      const postRes = await api.post('/content/posts', {
+        brand_id: selectedBrandId,
+        title: title || 'Publikasi Instan',
+        master_caption: masterCaption,
+        master_hashtags: hashtagsArr,
+        status: 'approved',
+        scheduled_at: new Date().toISOString(),
+        media_asset_ids: selectedMediaIds,
+        variants: variantsPayload,
+      });
+
+      const postId = postRes.data.data.id;
+
+      // 3. Trigger Publish Now
+      const pubRes = await api.post('/publishing/publish-now', {
+        post_id: postId,
+        target_account_ids: targetAccountIds,
+      });
+
+      if (pubRes.data.success) {
+        setFeedback(`Konten berhasil dimasukkan ke antrean publikasi (${targetAccountIds.length} saluran)! Cek progres di menu Monitor Antrean.`);
+      }
+    } catch (err: any) {
+      setFeedback(err.response?.data?.message || 'Gagal mempublikasikan konten secara instan.');
+    } finally {
+      setIsSubmitting(false);
+    }
+  };
+
   const selectedMediaAssets = availableMedia.filter((m) => selectedMediaIds.includes(m.id));
 
   return (
@@ -350,9 +419,17 @@ export const ContentComposerView: React.FC = () => {
             <button
               onClick={() => handleSavePost('scheduled')}
               disabled={isSubmitting || !scheduledAt}
-              className="flex-1 sm:flex-initial px-5 py-2.5 rounded-xl gradient-ai-bg text-white text-xs font-bold shadow-md shadow-brand-500/20 hover:opacity-95 transition-opacity disabled:opacity-50"
+              className="flex-1 sm:flex-initial px-4 py-2.5 rounded-xl border border-brand-500 text-brand-600 hover:bg-brand-50 text-xs font-bold transition-colors disabled:opacity-50"
             >
               {isSubmitting ? 'Memproses...' : 'Jadwalkan'}
+            </button>
+            <button
+              onClick={handlePublishNow}
+              disabled={isSubmitting}
+              className="flex-1 sm:flex-initial px-5 py-2.5 rounded-xl gradient-ai-bg text-white text-xs font-bold shadow-md shadow-brand-500/20 hover:opacity-95 transition-opacity disabled:opacity-50 flex items-center justify-center gap-1.5"
+            >
+              <Send className="w-3.5 h-3.5" />
+              <span>Terbitkan Sekarang</span>
             </button>
           </div>
         </div>

@@ -17,6 +17,9 @@ class ConsoleKernel extends BaseConsoleKernel
 
         // Expired token check
         $schedule->command('social:refresh-tokens')->hourly();
+
+        // Scan and dispatch scheduled posts every minute
+        $schedule->command('publishing:dispatch-scheduled')->everyMinute();
     }
 
     /**
@@ -27,6 +30,7 @@ class ConsoleKernel extends BaseConsoleKernel
         $this->load(__DIR__.'/Commands');
         $this->commands([
             \App\Modules\Social\Commands\RefreshSocialTokensCommand::class,
+            \App\Modules\Publishing\Commands\DispatchScheduledPostsCommand::class,
         ]);
 
         require base_path('routes/console.php');

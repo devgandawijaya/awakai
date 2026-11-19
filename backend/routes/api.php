@@ -7,6 +7,7 @@ use App\Modules\Calendar\Controllers\CalendarController;
 use App\Modules\Company\Controllers\CompanyController;
 use App\Modules\Content\Controllers\ContentPostController;
 use App\Modules\Media\Controllers\MediaController;
+use App\Modules\Publishing\Controllers\PublishingController;
 use App\Modules\Social\Controllers\SocialAccountController;
 use App\Modules\Social\Controllers\SocialOAuthController;
 use Illuminate\Support\Facades\Route;
@@ -98,6 +99,16 @@ Route::prefix('v1')->group(function () {
                 Route::post('/accounts/{id}/health-check', [SocialAccountController::class, 'healthCheck']);
                 Route::delete('/accounts/{id}', [SocialAccountController::class, 'destroy']);
                 Route::get('/guides', [SocialAccountController::class, 'guides']);
+            });
+
+            // Publishing Engine & Queue Execution (Phase 4)
+            Route::prefix('publishing')->group(function () {
+                Route::post('/publish-now', [PublishingController::class, 'publishNow']);
+                Route::post('/jobs/{jobId}/retry', [PublishingController::class, 'retry']);
+                Route::post('/jobs/{jobId}/cancel', [PublishingController::class, 'cancel']);
+                Route::get('/jobs', [PublishingController::class, 'index']);
+                Route::get('/jobs/{id}', [PublishingController::class, 'show']);
+                Route::get('/stats', [PublishingController::class, 'stats']);
             });
         });
     });
