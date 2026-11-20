@@ -19,6 +19,23 @@ class RouteServiceProvider extends ServiceProvider
             return Limit::perMinute(120)->by($request->user()?->id ?: $request->ip());
         });
 
+        // Throttle login attempts to mitigate brute-force attacks (5 per minute)
+        RateLimiter::for('login', function (Request $request) {
+            $key = ($request->input('email') ?: 'guest') . '|' . $request->ip();
+            return Limit::perMinute(5)->by($key);
+        });
+
+        // Throttle AI generation requests per company to prevent quota draining / abuse (20 per minute)
+        RateLimiter::for('ai_generation', function (Request $request) {
+            $companyId = $request->header('X-Company-ID') ?: ($request->user()?->id ?: $request->ip());
+            return Limit::perMinute(20)->by($companyId);
+        });
+
+        // Rate limiter for payment webhooks
+        RateLimiter::for('webhooks', function (Request $request) {
+            return Limit::perMinute(120)->by($request->ip());
+        });
+
         $this->routes(function () {
             Route::middleware('api')
                 ->prefix('api')

@@ -41,14 +41,14 @@ Route::prefix('v1')->group(function () {
     // Public Authentication Endpoints
     Route::prefix('auth')->group(function () {
         Route::post('/register', [AuthController::class, 'register']);
-        Route::post('/login', [AuthController::class, 'login']);
+        Route::post('/login', [AuthController::class, 'login'])->middleware('throttle:login');
     });
 
     // Public OAuth Callback from third-party social providers
     Route::get('/social/oauth/{platform}/callback', [SocialOAuthController::class, 'callback']);
 
     // Public Payment Gateway Webhooks (Midtrans, Xendit, Stripe)
-    Route::post('/billing/webhook/{gateway}', [PaymentWebhookController::class, 'handle']);
+    Route::post('/billing/webhook/{gateway}', [PaymentWebhookController::class, 'handle'])->middleware('throttle:webhooks');
 
     // Public Dynamic Landing Page CMS (Phase 9)
     Route::get('/cms/landing', [CmsLandingController::class, 'index']);
@@ -132,7 +132,7 @@ Route::prefix('v1')->group(function () {
             });
 
             // AI Content Studio (Phase 5)
-            Route::prefix('ai')->group(function () {
+            Route::prefix('ai')->middleware('throttle:ai_generation')->group(function () {
                 Route::post('/generate/caption', [AIController::class, 'generateCaption']);
                 Route::post('/generate/hashtags', [AIController::class, 'generateHashtags']);
                 Route::post('/generate/ideas', [AIController::class, 'generateIdeas']);
