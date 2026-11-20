@@ -30,6 +30,26 @@ export interface QuotaStats {
   ai_credit_balance: number;
 }
 
+export interface TeamMember {
+  id: string;
+  name: string;
+  email: string;
+  avatar_url?: string | null;
+  role: string;
+  role_display: string;
+  role_description?: string;
+  status: string;
+  joined_at: string;
+  is_owner?: boolean;
+}
+
+export interface RoleItem {
+  id: string;
+  name: string;
+  display_name: string;
+  description: string;
+}
+
 export interface ApiResponse<T = any> {
   success: boolean;
   message: string;

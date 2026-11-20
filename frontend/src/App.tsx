@@ -20,6 +20,7 @@ import { AnalyticsDashboardView } from './modules/analytics/AnalyticsDashboardVi
 import { BillingView } from './modules/billing/BillingView';
 import { SuperAdminDashboardView } from './modules/admin/SuperAdminDashboardView';
 import { SupportTicketView } from './modules/support/SupportTicketView';
+import { TeamManagementView } from './modules/team/TeamManagementView';
 import api from './services/api';
 
 export const App: React.FC = () => {
@@ -105,6 +106,9 @@ export const App: React.FC = () => {
         {activeDashboardTab === 'analytics' && (
           <AnalyticsDashboardView />
         )}
+        {activeDashboardTab === 'team' && (
+          <TeamManagementView />
+        )}
         {activeDashboardTab === 'billing' && (
           <BillingView />
         )}
@@ -117,7 +121,7 @@ export const App: React.FC = () => {
         {activeDashboardTab === 'settings' && (
           <BrandManagementView />
         )}
-        {!['overview', 'composer', 'approvals', 'ai', 'calendar', 'publishing', 'media', 'social', 'analytics', 'billing', 'helpdesk', 'admin', 'settings'].includes(activeDashboardTab) && (
+        {!['overview', 'composer', 'approvals', 'ai', 'calendar', 'publishing', 'media', 'social', 'analytics', 'team', 'billing', 'helpdesk', 'admin', 'settings'].includes(activeDashboardTab) && (
           <div className="bg-white rounded-2xl p-8 border border-slate-200 text-center max-w-xl mx-auto my-12">
             <div className="w-12 h-12 rounded-xl bg-brand-50 text-brand-600 flex items-center justify-center mx-auto mb-4">
               <span className="font-bold text-lg">⚡</span>

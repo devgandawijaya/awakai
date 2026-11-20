@@ -16,6 +16,7 @@ use App\Modules\Content\Controllers\ContentPostController;
 use App\Modules\Media\Controllers\MediaController;
 use App\Modules\Notification\Controllers\NotificationController;
 use App\Modules\Publishing\Controllers\PublishingController;
+use App\Modules\RBAC\Controllers\TeamController;
 use App\Modules\Social\Controllers\SocialAccountController;
 use App\Modules\Social\Controllers\SocialOAuthController;
 use App\Modules\Support\Controllers\TenantTicketController;
@@ -70,6 +71,15 @@ Route::prefix('v1')->group(function () {
             Route::prefix('company')->group(function () {
                 Route::get('/profile', [CompanyController::class, 'profile']);
                 Route::put('/profile', [CompanyController::class, 'update']);
+            });
+
+            // Team & Member Management (RBAC)
+            Route::prefix('team')->group(function () {
+                Route::get('/members', [TeamController::class, 'index']);
+                Route::post('/members/invite', [TeamController::class, 'invite']);
+                Route::put('/members/{userId}/role', [TeamController::class, 'updateRole']);
+                Route::delete('/members/{userId}', [TeamController::class, 'remove']);
+                Route::get('/roles', [TeamController::class, 'roles']);
             });
 
             // Brand Management (Phase 2)
