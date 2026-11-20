@@ -17,6 +17,8 @@ import {
   Menu,
   Activity,
   CheckSquare,
+  LifeBuoy,
+  ShieldAlert,
   X
 } from 'lucide-react';
 import { useAuthStore } from '../stores/authStore';
@@ -42,6 +44,8 @@ export const DashboardLayout: React.FC<DashboardLayoutProps> = ({
   const [isSidebarOpen, setIsSidebarOpen] = useState(false);
   const [isCompanyDropdownOpen, setIsCompanyDropdownOpen] = useState(false);
 
+  const isSuperAdmin = user?.is_super_admin || user?.email === 'superadmin@awakai.com';
+
   const navigationItems = [
     { key: 'overview', label: 'Ringkasan', icon: LayoutDashboard },
     { key: 'composer', label: 'Tulis Konten', icon: PenSquare },
@@ -54,7 +58,9 @@ export const DashboardLayout: React.FC<DashboardLayoutProps> = ({
     { key: 'analytics', label: 'Analitik & Laporan', icon: BarChart3 },
     { key: 'team', label: 'Anggota Tim & RBAC', icon: Users },
     { key: 'billing', label: 'Langganan & Kuota', icon: CreditCard },
+    { key: 'helpdesk', label: 'Pusat Bantuan', icon: LifeBuoy },
     { key: 'settings', label: 'Pengaturan Brand', icon: Settings },
+    ...(isSuperAdmin ? [{ key: 'admin', label: 'Super Admin', icon: ShieldAlert }] : []),
   ];
 
   const handleSwitchCompany = async (companyId: string) => {

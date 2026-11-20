@@ -1,6 +1,7 @@
 <?php
 
 use App\Core\Responses\ApiResponse;
+use App\Modules\Admin\Controllers\AdminController;
 use App\Modules\AI\Controllers\AIController;
 use App\Modules\Analytics\Controllers\AnalyticsController;
 use App\Modules\Approval\Controllers\ApprovalController;
@@ -9,6 +10,7 @@ use App\Modules\Billing\Controllers\BillingController;
 use App\Modules\Billing\Controllers\PaymentWebhookController;
 use App\Modules\Brand\Controllers\BrandController;
 use App\Modules\Calendar\Controllers\CalendarController;
+use App\Modules\CMS\Controllers\CmsLandingController;
 use App\Modules\Company\Controllers\CompanyController;
 use App\Modules\Content\Controllers\ContentPostController;
 use App\Modules\Media\Controllers\MediaController;
@@ -16,6 +18,7 @@ use App\Modules\Notification\Controllers\NotificationController;
 use App\Modules\Publishing\Controllers\PublishingController;
 use App\Modules\Social\Controllers\SocialAccountController;
 use App\Modules\Social\Controllers\SocialOAuthController;
+use App\Modules\Support\Controllers\TenantTicketController;
 use Illuminate\Support\Facades\Route;
 
 /*
@@ -46,6 +49,9 @@ Route::prefix('v1')->group(function () {
 
     // Public Payment Gateway Webhooks (Midtrans, Xendit, Stripe)
     Route::post('/billing/webhook/{gateway}', [PaymentWebhookController::class, 'handle']);
+
+    // Public Dynamic Landing Page CMS (Phase 9)
+    Route::get('/cms/landing', [CmsLandingController::class, 'index']);
 
     // Authenticated Global Routes (Stateless Sanctum Bearer Token)
     Route::middleware('auth:sanctum')->group(function () {
@@ -168,6 +174,32 @@ Route::prefix('v1')->group(function () {
                 Route::get('/invoices', [BillingController::class, 'invoices']);
                 Route::get('/invoices/{id}/download', [BillingController::class, 'downloadInvoice']);
             });
+
+            // Tenant Support Tickets / Helpdesk (Phase 9)
+            Route::prefix('tickets')->group(function () {
+                Route::get('/', [TenantTicketController::class, 'index']);
+                Route::post('/', [TenantTicketController::class, 'store']);
+                Route::get('/{id}', [TenantTicketController::class, 'show']);
+                Route::post('/{id}/reply', [TenantTicketController::class, 'reply']);
+            });
+        });
+
+        // Super Admin Control Plane (Phase 9) - Global platform-wide access
+        Route::prefix('admin')->middleware('super.admin')->group(function () {
+            Route::get('/kpis', [AdminController::class, 'kpis']);
+            Route::get('/companies', [AdminController::class, 'companies']);
+            Route::put('/companies/{id}/status', [AdminController::class, 'updateCompanyStatus']);
+            Route::put('/companies/{id}/quota', [AdminController::class, 'overrideCompanyQuota']);
+            Route::get('/system/health', [AdminController::class, 'systemHealth']);
+            Route::put('/oauth-credentials/{platform}', [AdminController::class, 'updateMasterCredentials']);
+            Route::put('/ai-providers/{provider}', [AdminController::class, 'updateAiProvider']);
+            Route::get('/feature-flags', [AdminController::class, 'featureFlags']);
+            Route::put('/feature-flags/{name}', [AdminController::class, 'toggleFeatureFlag']);
+            Route::get('/tickets', [AdminController::class, 'tickets']);
+            Route::post('/tickets/{id}/reply', [AdminController::class, 'replyTicket']);
+            Route::put('/tickets/{id}/status', [AdminController::class, 'updateTicketStatus']);
+            Route::get('/cms/sections', [AdminController::class, 'cmsSections']);
+            Route::put('/cms/sections/{key}', [AdminController::class, 'updateCmsSection']);
         });
     });
 });

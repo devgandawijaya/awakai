@@ -1,0 +1,786 @@
+import React, { useState, useEffect } from 'react';
+import {
+  Users,
+  DollarSign,
+  Activity,
+  ShieldAlert,
+  CheckCircle2,
+  RefreshCw,
+  Search,
+  Server,
+  HardDrive,
+  Cpu,
+  Flag,
+  MessageSquare,
+  Send,
+  Building2,
+  Layers
+} from 'lucide-react';
+import api from '../../services/api';
+
+interface AdminKpiData {
+  total_tenants: number;
+  total_users: number;
+  total_published_posts: number;
+  mrr: number;
+  arr: number;
+  total_ai_credits_used: number;
+  pending_tickets: number;
+  growth_rate: number;
+}
+
+interface TenantItem {
+  id: string;
+  name: string;
+  slug: string;
+  status: string;
+  created_at: string;
+  users_count: number;
+  quota?: {
+    used_brands: number;
+    used_social_accounts: number;
+    used_team_members: number;
+    used_monthly_posts: number;
+    used_storage_bytes: number;
+  };
+}
+
+interface SystemHealthData {
+  database: { status: string; latency_ms: number; engine: string };
+  redis: { status: string; latency_ms: number; service: string };
+  storage: { status: string; driver: string };
+  workers: { status: string; active_queues_count: number; queues: string[] };
+  timestamp: string;
+}
+
+interface FeatureFlagItem {
+  id: string;
+  name: string;
+  description: string;
+  is_globally_enabled: boolean;
+  enabled_company_ids: string[];
+}
+
+interface AdminTicketItem {
+  id: string;
+  ticket_number: string;
+  subject: string;
+  category: string;
+  priority: string;
+  status: string;
+  created_at: string;
+  company: { name: string; slug: string };
+  user: { name: string; email: string };
+  replies: Array<{
+    id: string;
+    is_staff_reply: boolean;
+    message: string;
+    created_at: string;
+    user: { name: string };
+  }>;
+}
+
+interface CmsSectionItem {
+  id: string;
+  section_key: string;
+  title: string;
+  content_payload: any;
+  is_active: boolean;
+}
+
+export const SuperAdminDashboardView: React.FC = () => {
+  const [activeTab, setActiveTab] = useState<'kpi' | 'tenants' | 'health' | 'flags' | 'credentials' | 'cms' | 'tickets'>('kpi');
+  
+  const [kpis, setKpis] = useState<AdminKpiData | null>(null);
+  const [tenants, setTenants] = useState<TenantItem[]>([]);
+  const [health, setHealth] = useState<SystemHealthData | null>(null);
+  const [flags, setFlags] = useState<FeatureFlagItem[]>([]);
+  const [tickets, setTickets] = useState<AdminTicketItem[]>([]);
+  const [cmsSections, setCmsSections] = useState<CmsSectionItem[]>([]);
+
+  const [loading, setLoading] = useState<boolean>(true);
+  const [actionLoading, setActionLoading] = useState<boolean>(false);
+  const [feedback, setFeedback] = useState<string | null>(null);
+
+  // Tenant search & override modal
+  const [tenantSearch, setTenantSearch] = useState<string>('');
+  const [selectedTenantForQuota, setSelectedTenantForQuota] = useState<TenantItem | null>(null);
+  const [overrideBrands, setOverrideBrands] = useState<number>(0);
+  const [overrideAccounts, setOverrideAccounts] = useState<number>(0);
+
+  // Ticket reply modal
+  const [selectedTicket, setSelectedTicket] = useState<AdminTicketItem | null>(null);
+  const [replyMessage, setReplyMessage] = useState<string>('');
+
+  // OAuth master credential state
+  const [oauthPlatform, setOauthPlatform] = useState<string>('meta');
+  const [clientId, setClientId] = useState<string>('');
+  const [clientSecret, setClientSecret] = useState<string>('');
+
+  useEffect(() => {
+    fetchInitialData();
+  }, []);
+
+  const fetchInitialData = async () => {
+    setLoading(true);
+    try {
+      const [resKpis, resTenants, resHealth, resFlags, resTickets, resCms] = await Promise.all([
+        api.get('/admin/kpis'),
+        api.get('/admin/companies'),
+        api.get('/admin/system/health'),
+        api.get('/admin/feature-flags'),
+        api.get('/admin/tickets'),
+        api.get('/admin/cms/sections'),
+      ]);
+
+      if (resKpis.data.success) setKpis(resKpis.data.data);
+      if (resTenants.data.success) setTenants(resTenants.data.data?.data || resTenants.data.data || []);
+      if (resHealth.data.success) setHealth(resHealth.data.data);
+      if (resFlags.data.success) setFlags(resFlags.data.data);
+      if (resTickets.data.success) setTickets(resTickets.data.data?.data || resTickets.data.data || []);
+      if (resCms.data.success) setCmsSections(resCms.data.data);
+    } catch (err) {
+      console.error('Failed to load Super Admin data', err);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleToggleTenantStatus = async (tenantId: string, currentStatus: string) => {
+    setActionLoading(true);
+    const newStatus = currentStatus === 'active' ? 'suspended' : 'active';
+    try {
+      const res = await api.put(`/admin/companies/${tenantId}/status`, { status: newStatus });
+      if (res.data.success) {
+        setTenants(tenants.map(t => t.id === tenantId ? { ...t, status: newStatus } : t));
+        setFeedback(`Status tenant berhasil diubah menjadi ${newStatus}.`);
+      }
+    } catch {
+      alert('Gagal mengubah status tenant.');
+    } finally {
+      setActionLoading(false);
+      setTimeout(() => setFeedback(null), 4000);
+    }
+  };
+
+  const handleSaveQuotaOverride = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!selectedTenantForQuota) return;
+
+    setActionLoading(true);
+    try {
+      const res = await api.put(`/admin/companies/${selectedTenantForQuota.id}/quota`, {
+        used_brands: overrideBrands,
+        used_social_accounts: overrideAccounts,
+      });
+
+      if (res.data.success) {
+        setFeedback(`Kuota penggunaan tenant [${selectedTenantForQuota.name}] berhasil di-override.`);
+        setSelectedTenantForQuota(null);
+        fetchInitialData();
+      }
+    } catch {
+      alert('Gagal memperbarui kuota tenant.');
+    } finally {
+      setActionLoading(false);
+      setTimeout(() => setFeedback(null), 4000);
+    }
+  };
+
+  const handleToggleFlag = async (name: string, currentState: boolean) => {
+    setActionLoading(true);
+    try {
+      const res = await api.put(`/admin/feature-flags/${name}`, {
+        is_globally_enabled: !currentState,
+      });
+
+      if (res.data.success) {
+        setFlags(flags.map(f => f.name === name ? { ...f, is_globally_enabled: !currentState } : f));
+        setFeedback(`Feature flag [${name}] berhasil diubah.`);
+      }
+    } catch {
+      alert('Gagal mengubah feature flag.');
+    } finally {
+      setActionLoading(false);
+      setTimeout(() => setFeedback(null), 4000);
+    }
+  };
+
+  const handleSendTicketReply = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!selectedTicket || !replyMessage.trim()) return;
+
+    setActionLoading(true);
+    try {
+      const res = await api.post(`/admin/tickets/${selectedTicket.id}/reply`, {
+        message: replyMessage,
+      });
+
+      if (res.data.success) {
+        setFeedback('Balasan staf berhasil dikirimkan.');
+        setReplyMessage('');
+        fetchInitialData();
+        setSelectedTicket(null);
+      }
+    } catch {
+      alert('Gagal mengirim balasan tiket.');
+    } finally {
+      setActionLoading(false);
+      setTimeout(() => setFeedback(null), 4000);
+    }
+  };
+
+  const handleUpdateTicketStatus = async (ticketId: string, status: string) => {
+    setActionLoading(true);
+    try {
+      const res = await api.put(`/admin/tickets/${ticketId}/status`, { status });
+      if (res.data.success) {
+        setTickets(tickets.map(t => t.id === ticketId ? { ...t, status } : t));
+        setFeedback(`Status tiket diubah ke ${status}.`);
+      }
+    } catch {
+      alert('Gagal memperbarui status tiket.');
+    } finally {
+      setActionLoading(false);
+      setTimeout(() => setFeedback(null), 4000);
+    }
+  };
+
+  const handleSaveMasterCredentials = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setActionLoading(true);
+    try {
+      const res = await api.put(`/admin/oauth-credentials/${oauthPlatform}`, {
+        client_id: clientId,
+        client_secret: clientSecret,
+        app_name: `AwakAi Official ${oauthPlatform.toUpperCase()}`,
+      });
+
+      if (res.data.success) {
+        setFeedback(`Kredensial master ${oauthPlatform} berhasil disimpan dan dienkripsi AES-256.`);
+        setClientId('');
+        setClientSecret('');
+      }
+    } catch {
+      alert('Gagal menyimpan kredensial.');
+    } finally {
+      setActionLoading(false);
+      setTimeout(() => setFeedback(null), 4000);
+    }
+  };
+
+  const formatRupiah = (val: number): string => {
+    return 'Rp ' + Number(val).toLocaleString('id-ID');
+  };
+
+  const filteredTenants = tenants.filter(t => 
+    t.name.toLowerCase().includes(tenantSearch.toLowerCase()) || 
+    t.slug.toLowerCase().includes(tenantSearch.toLowerCase())
+  );
+
+  return (
+    <div className="space-y-6 max-w-7xl mx-auto pb-16">
+      {/* Header */}
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 bg-gradient-to-r from-navy-950 via-slate-900 to-indigo-950 p-6 rounded-3xl text-white shadow-xl border border-slate-800">
+        <div>
+          <div className="flex items-center gap-2.5">
+            <div className="w-8 h-8 rounded-xl bg-brand-500/20 text-brand-400 flex items-center justify-center border border-brand-500/30">
+              <ShieldAlert className="w-4 h-4" />
+            </div>
+            <h1 className="text-2xl font-black tracking-tight">Super Admin Control Plane</h1>
+            <span className="px-2.5 py-0.5 rounded-full text-[10px] font-black uppercase tracking-wider bg-rose-500/20 text-rose-300 border border-rose-500/30">
+              Master Root
+            </span>
+          </div>
+          <p className="text-xs text-slate-400 mt-1">
+            Pusat kendali seluruh tenant, pemantauan sistem multi-tenant, manajemen kredensial master, dan helpdesk.
+          </p>
+        </div>
+
+        <button
+          onClick={fetchInitialData}
+          disabled={loading}
+          className="flex items-center gap-1.5 px-4 py-2 rounded-xl bg-white/10 hover:bg-white/20 text-slate-200 text-xs font-bold transition-all border border-white/10"
+        >
+          <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin text-brand-400' : ''}`} />
+          <span>Refresh Matrix</span>
+        </button>
+      </div>
+
+      {/* Feedback Toast */}
+      {feedback && (
+        <div className="bg-emerald-50 border border-emerald-200 text-emerald-800 px-4 py-3 rounded-2xl text-xs font-semibold flex items-center justify-between animate-fade-in shadow-sm">
+          <div className="flex items-center gap-2">
+            <CheckCircle2 className="w-4 h-4 text-emerald-600" />
+            <span>{feedback}</span>
+          </div>
+          <button onClick={() => setFeedback(null)} className="font-bold text-emerald-700 hover:text-emerald-900">
+            ×
+          </button>
+        </div>
+      )}
+
+      {/* Navigation Sub-Tabs */}
+      <div className="flex items-center gap-2 overflow-x-auto pb-1 scrollbar-none text-xs font-bold">
+        {[
+          { key: 'kpi', label: 'Global Overview', icon: Activity },
+          { key: 'tenants', label: 'Manajemen Tenant', icon: Building2 },
+          { key: 'health', label: 'System Health', icon: Server },
+          { key: 'flags', label: 'Feature Flags', icon: Flag },
+          { key: 'credentials', label: 'Kredensial Master', icon: ShieldAlert },
+          { key: 'tickets', label: `Helpdesk (${tickets.filter(t => t.status === 'open').length})`, icon: MessageSquare },
+          { key: 'cms', label: 'CMS Landing Page', icon: Layers },
+        ].map(tab => (
+          <button
+            key={tab.key}
+            onClick={() => setActiveTab(tab.key as any)}
+            className={`px-4 py-2.5 rounded-xl transition-all shrink-0 flex items-center gap-2 ${
+              activeTab === tab.key
+                ? 'bg-navy-900 text-white shadow-md'
+                : 'bg-white border border-slate-200 text-slate-600 hover:bg-slate-50'
+            }`}
+          >
+            <tab.icon className="w-3.5 h-3.5" />
+            <span>{tab.label}</span>
+          </button>
+        ))}
+      </div>
+
+      {/* TAB 1: Global KPIs */}
+      {activeTab === 'kpi' && kpis && (
+        <div className="space-y-6">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+            <div className="bg-white p-5 rounded-2xl border border-slate-200 shadow-sm">
+              <span className="text-xs font-semibold text-slate-400 block">Total Tenant Perusahaan</span>
+              <div className="text-2xl font-black text-navy-900 mt-2 flex items-center justify-between">
+                <span>{kpis.total_tenants.toLocaleString('id-ID')}</span>
+                <Building2 className="w-6 h-6 text-indigo-500 bg-indigo-50 p-1 rounded-lg" />
+              </div>
+              <span className="text-[11px] text-emerald-600 font-bold mt-1 block">+{kpis.growth_rate}% bulan ini</span>
+            </div>
+
+            <div className="bg-white p-5 rounded-2xl border border-slate-200 shadow-sm">
+              <span className="text-xs font-semibold text-slate-400 block">Monthly Recurring Revenue (MRR)</span>
+              <div className="text-2xl font-black text-navy-900 mt-2 flex items-center justify-between">
+                <span>{formatRupiah(kpis.mrr)}</span>
+                <DollarSign className="w-6 h-6 text-emerald-600 bg-emerald-50 p-1 rounded-lg" />
+              </div>
+              <span className="text-[11px] text-slate-400 font-medium mt-1 block">ARR: {formatRupiah(kpis.arr)}</span>
+            </div>
+
+            <div className="bg-white p-5 rounded-2xl border border-slate-200 shadow-sm">
+              <span className="text-xs font-semibold text-slate-400 block">Total Konten Terpublikasi</span>
+              <div className="text-2xl font-black text-navy-900 mt-2 flex items-center justify-between">
+                <span>{kpis.total_published_posts.toLocaleString('id-ID')}</span>
+                <Activity className="w-6 h-6 text-sky-500 bg-sky-50 p-1 rounded-lg" />
+              </div>
+              <span className="text-[11px] text-slate-400 font-medium mt-1 block">Lintas 6 platform resmi</span>
+            </div>
+
+            <div className="bg-white p-5 rounded-2xl border border-slate-200 shadow-sm">
+              <span className="text-xs font-semibold text-slate-400 block">Total Pengguna Terdaftar</span>
+              <div className="text-2xl font-black text-navy-900 mt-2 flex items-center justify-between">
+                <span>{kpis.total_users.toLocaleString('id-ID')}</span>
+                <Users className="w-6 h-6 text-violet-500 bg-violet-50 p-1 rounded-lg" />
+              </div>
+              <span className="text-[11px] text-slate-400 font-medium mt-1 block">AI Credits: {kpis.total_ai_credits_used.toLocaleString('id-ID')}</span>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* TAB 2: Tenant Management */}
+      {activeTab === 'tenants' && (
+        <div className="bg-white p-6 rounded-2xl border border-slate-200 shadow-sm space-y-4">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <h3 className="text-base font-bold text-navy-900">Daftar Tenant Sistem</h3>
+            <div className="relative w-full sm:w-64">
+              <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+              <input
+                type="text"
+                placeholder="Cari nama / slug..."
+                value={tenantSearch}
+                onChange={e => setTenantSearch(e.target.value)}
+                className="w-full pl-8 pr-3 py-1.5 rounded-xl border border-slate-200 text-xs focus:ring-2 focus:ring-brand-500 focus:outline-none"
+              />
+            </div>
+          </div>
+
+          <div className="overflow-x-auto">
+            <table className="w-full text-xs text-left">
+              <thead>
+                <tr className="border-b border-slate-200 text-slate-400 font-semibold">
+                  <th className="pb-3">Perusahaan</th>
+                  <th className="pb-3">Pengguna</th>
+                  <th className="pb-3">Status</th>
+                  <th className="pb-3">Pemakaian Brand</th>
+                  <th className="pb-3">Pemakaian Akun</th>
+                  <th className="pb-3 text-right">Aksi Super Admin</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {filteredTenants.map(t => (
+                  <tr key={t.id} className="hover:bg-slate-50/50">
+                    <td className="py-3.5">
+                      <div className="font-bold text-navy-900">{t.name}</div>
+                      <div className="text-[11px] text-slate-400 font-mono">{t.slug}</div>
+                    </td>
+                    <td className="py-3.5 text-slate-600">{t.users_count} anggota</td>
+                    <td className="py-3.5">
+                      <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
+                        t.status === 'active' ? 'bg-emerald-50 text-emerald-700' : 'bg-rose-50 text-rose-700'
+                      }`}>
+                        {t.status}
+                      </span>
+                    </td>
+                    <td className="py-3.5 text-slate-600">{t.quota?.used_brands ?? 0} brand</td>
+                    <td className="py-3.5 text-slate-600">{t.quota?.used_social_accounts ?? 0} akun</td>
+                    <td className="py-3.5 text-right space-x-2">
+                      <button
+                        onClick={() => {
+                          setSelectedTenantForQuota(t);
+                          setOverrideBrands(t.quota?.used_brands ?? 0);
+                          setOverrideAccounts(t.quota?.used_social_accounts ?? 0);
+                        }}
+                        className="px-2.5 py-1 rounded-lg border border-slate-200 hover:bg-slate-100 text-slate-700 text-[11px] font-bold"
+                      >
+                        Override Kuota
+                      </button>
+                      <button
+                        onClick={() => handleToggleTenantStatus(t.id, t.status)}
+                        disabled={actionLoading}
+                        className={`px-2.5 py-1 rounded-lg text-[11px] font-bold ${
+                          t.status === 'active'
+                            ? 'bg-rose-50 text-rose-700 hover:bg-rose-100'
+                            : 'bg-emerald-50 text-emerald-700 hover:bg-emerald-100'
+                        }`}
+                      >
+                        {t.status === 'active' ? 'Suspend' : 'Aktifkan'}
+                      </button>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
+
+      {/* TAB 3: System Health */}
+      {activeTab === 'health' && health && (
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+          <div className="bg-white p-5 rounded-2xl border border-slate-200 shadow-sm space-y-3">
+            <div className="flex items-center justify-between">
+              <div className="flex items-center gap-2">
+                <Server className="w-5 h-5 text-indigo-600" />
+                <h4 className="font-bold text-navy-900 text-sm">PostgreSQL Database</h4>
+              </div>
+              <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
+                {health.database.status}
+              </span>
+            </div>
+            <div className="text-xs text-slate-500 space-y-1">
+              <div>Engine: <strong>{health.database.engine}</strong></div>
+              <div>Latency: <strong>{health.database.latency_ms} ms</strong></div>
+            </div>
+          </div>
+
+          <div className="bg-white p-5 rounded-2xl border border-slate-200 shadow-sm space-y-3">
+            <div className="flex items-center justify-between">
+              <div className="flex items-center gap-2">
+                <Cpu className="w-5 h-5 text-rose-600" />
+                <h4 className="font-bold text-navy-900 text-sm">Redis & Horizon Workers</h4>
+              </div>
+              <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
+                {health.redis.status}
+              </span>
+            </div>
+            <div className="text-xs text-slate-500 space-y-1">
+              <div>Service: <strong>{health.redis.service}</strong></div>
+              <div>Active Platform Queues: <strong>{health.workers.active_queues_count}</strong></div>
+            </div>
+          </div>
+
+          <div className="bg-white p-5 rounded-2xl border border-slate-200 shadow-sm space-y-3">
+            <div className="flex items-center justify-between">
+              <div className="flex items-center gap-2">
+                <HardDrive className="w-5 h-5 text-sky-600" />
+                <h4 className="font-bold text-navy-900 text-sm">Object Storage Engine</h4>
+              </div>
+              <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
+                {health.storage.status}
+              </span>
+            </div>
+            <div className="text-xs text-slate-500 space-y-1">
+              <div>Driver: <strong>{health.storage.driver}</strong></div>
+              <div>Storage Mode: <strong>MinIO / Local Compatible</strong></div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* TAB 4: Feature Flags */}
+      {activeTab === 'flags' && (
+        <div className="bg-white p-6 rounded-2xl border border-slate-200 shadow-sm space-y-4">
+          <h3 className="text-base font-bold text-navy-900">Dynamic Feature Flags Control</h3>
+          <div className="divide-y divide-slate-100">
+            {flags.map(f => (
+              <div key={f.id} className="py-4 flex items-center justify-between gap-4">
+                <div>
+                  <div className="font-mono font-bold text-xs text-navy-900">{f.name}</div>
+                  <div className="text-[11px] text-slate-500 mt-0.5">{f.description}</div>
+                </div>
+                <button
+                  onClick={() => handleToggleFlag(f.name, f.is_globally_enabled)}
+                  disabled={actionLoading}
+                  className={`w-12 h-6 rounded-full transition-all relative p-0.5 ${
+                    f.is_globally_enabled ? 'bg-brand-600' : 'bg-slate-200'
+                  }`}
+                >
+                  <div className={`w-5 h-5 rounded-full bg-white transition-all ${
+                    f.is_globally_enabled ? 'translate-x-6' : 'translate-x-0'
+                  }`} />
+                </button>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {/* TAB 5: Master Credentials */}
+      {activeTab === 'credentials' && (
+        <div className="bg-white p-6 rounded-2xl border border-slate-200 shadow-sm max-w-xl space-y-4">
+          <h3 className="text-base font-bold text-navy-900">Master OAuth Credentials Configuration</h3>
+          <p className="text-xs text-slate-500">
+            Kredensial Client ID & Client Secret global ini disimpan dengan enkripsi AES-256-CBC untuk proses OAuth tenant.
+          </p>
+
+          <form onSubmit={handleSaveMasterCredentials} className="space-y-3.5">
+            <div>
+              <label className="text-xs font-bold text-slate-700 block mb-1">Pilih Platform</label>
+              <select
+                value={oauthPlatform}
+                onChange={e => setOauthPlatform(e.target.value)}
+                className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs"
+              >
+                <option value="meta">Meta / Instagram / Facebook</option>
+                <option value="youtube">YouTube (Google OAuth)</option>
+                <option value="tiktok">TikTok Content Posting API</option>
+                <option value="linkedin">LinkedIn Share API</option>
+                <option value="telegram">Telegram Official Bot API</option>
+              </select>
+            </div>
+
+            <div>
+              <label className="text-xs font-bold text-slate-700 block mb-1">Client ID</label>
+              <input
+                type="text"
+                required
+                value={clientId}
+                onChange={e => setClientId(e.target.value)}
+                placeholder="Client ID resmi dari platform developer portal..."
+                className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs"
+              />
+            </div>
+
+            <div>
+              <label className="text-xs font-bold text-slate-700 block mb-1">Client Secret</label>
+              <input
+                type="password"
+                required
+                value={clientSecret}
+                onChange={e => setClientSecret(e.target.value)}
+                placeholder="Client Secret (Akan dienkripsi otomatis)..."
+                className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs"
+              />
+            </div>
+
+            <button
+              type="submit"
+              disabled={actionLoading}
+              className="px-5 py-2.5 rounded-xl bg-brand-600 hover:bg-brand-700 text-white font-bold text-xs shadow-md transition-all"
+            >
+              Simpan & Enkripsi Kredensial
+            </button>
+          </form>
+        </div>
+      )}
+
+      {/* TAB 6: Helpdesk Admin Desk */}
+      {activeTab === 'tickets' && (
+        <div className="bg-white p-6 rounded-2xl border border-slate-200 shadow-sm space-y-4">
+          <h3 className="text-base font-bold text-navy-900">Admin Helpdesk Support Desk</h3>
+
+          <div className="divide-y divide-slate-100">
+            {tickets.map(tk => (
+              <div key={tk.id} className="py-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div>
+                  <div className="flex items-center gap-2">
+                    <span className="font-mono font-bold text-xs text-brand-600">{tk.ticket_number}</span>
+                    <span className={`px-2 py-0.5 rounded text-[10px] font-bold ${
+                      tk.status === 'open' ? 'bg-amber-50 text-amber-700 border border-amber-200' : 'bg-slate-100 text-slate-600'
+                    }`}>
+                      {tk.status}
+                    </span>
+                    <span className="text-[11px] text-slate-400">Prioritas: {tk.priority}</span>
+                  </div>
+                  <h4 className="text-sm font-bold text-navy-900 mt-1">{tk.subject}</h4>
+                  <div className="text-[11px] text-slate-400 mt-0.5">
+                    Tenant: <strong>{tk.company.name}</strong> • Pengirim: {tk.user.name} ({tk.user.email})
+                  </div>
+                </div>
+
+                <div className="flex items-center gap-2">
+                  <button
+                    onClick={() => setSelectedTicket(tk)}
+                    className="px-3 py-1.5 rounded-xl bg-brand-600 hover:bg-brand-700 text-white text-xs font-bold shadow-sm"
+                  >
+                    Buka Utas & Balas
+                  </button>
+                  {tk.status !== 'resolved' && (
+                    <button
+                      onClick={() => handleUpdateTicketStatus(tk.id, 'resolved')}
+                      className="px-3 py-1.5 rounded-xl border border-emerald-300 bg-emerald-50 text-emerald-800 text-xs font-bold hover:bg-emerald-100"
+                    >
+                      Selesaikan
+                    </button>
+                  )}
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {/* TAB 7: CMS Sections */}
+      {activeTab === 'cms' && (
+        <div className="bg-white p-6 rounded-2xl border border-slate-200 shadow-sm space-y-4">
+          <h3 className="text-base font-bold text-navy-900">Landing Page CMS Sections</h3>
+          <div className="divide-y divide-slate-100">
+            {cmsSections.map(s => (
+              <div key={s.id} className="py-3.5 flex items-center justify-between">
+                <div>
+                  <div className="font-mono text-xs font-bold text-brand-600 uppercase">{s.section_key}</div>
+                  <div className="text-xs font-bold text-navy-900">{s.title}</div>
+                </div>
+                <span className="px-2.5 py-1 rounded-full bg-emerald-50 text-emerald-700 text-[10px] font-bold">
+                  Aktif
+                </span>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {/* Quota Override Modal */}
+      {selectedTenantForQuota && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-navy-950/60 backdrop-blur-sm p-4">
+          <div className="bg-white rounded-3xl max-w-sm w-full p-6 shadow-2xl border border-slate-100 animate-fade-in">
+            <h4 className="text-sm font-bold text-navy-900 mb-1">Override Kuota Tenant</h4>
+            <p className="text-xs text-slate-500 mb-4">{selectedTenantForQuota.name}</p>
+
+            <form onSubmit={handleSaveQuotaOverride} className="space-y-3">
+              <div>
+                <label className="text-xs font-bold text-slate-700 block mb-1">Kuota Terpakai Brand</label>
+                <input
+                  type="number"
+                  value={overrideBrands}
+                  onChange={e => setOverrideBrands(Number(e.target.value))}
+                  className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs"
+                />
+              </div>
+
+              <div>
+                <label className="text-xs font-bold text-slate-700 block mb-1">Kuota Terpakai Akun Sosial</label>
+                <input
+                  type="number"
+                  value={overrideAccounts}
+                  onChange={e => setOverrideAccounts(Number(e.target.value))}
+                  className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs"
+                />
+              </div>
+
+              <div className="flex gap-2 pt-3">
+                <button
+                  type="button"
+                  onClick={() => setSelectedTenantForQuota(null)}
+                  className="flex-1 py-2 rounded-xl border border-slate-200 text-xs font-bold text-slate-600"
+                >
+                  Batal
+                </button>
+                <button
+                  type="submit"
+                  disabled={actionLoading}
+                  className="flex-1 py-2 rounded-xl bg-brand-600 hover:bg-brand-700 text-white text-xs font-bold"
+                >
+                  Simpan Override
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* Ticket Reply Modal */}
+      {selectedTicket && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-navy-950/60 backdrop-blur-sm p-4">
+          <div className="bg-white rounded-3xl max-w-xl w-full p-6 shadow-2xl border border-slate-100 animate-fade-in flex flex-col max-h-[85vh]">
+            <div className="flex items-center justify-between pb-3 border-b border-slate-100">
+              <div>
+                <h4 className="text-sm font-bold text-navy-900">{selectedTicket.subject}</h4>
+                <div className="text-[11px] text-slate-400">
+                  {selectedTicket.ticket_number} • {selectedTicket.company.name}
+                </div>
+              </div>
+              <button
+                onClick={() => setSelectedTicket(null)}
+                className="w-7 h-7 rounded-full bg-slate-100 text-slate-500 font-bold flex items-center justify-center"
+              >
+                ×
+              </button>
+            </div>
+
+            {/* Conversation Messages */}
+            <div className="flex-1 overflow-y-auto py-4 space-y-3">
+              {selectedTicket.replies?.map(r => (
+                <div
+                  key={r.id}
+                  className={`p-3.5 rounded-2xl max-w-[85%] text-xs ${
+                    r.is_staff_reply
+                      ? 'ml-auto bg-brand-600 text-white'
+                      : 'bg-slate-100 text-slate-800'
+                  }`}
+                >
+                  <div className="font-bold text-[10px] mb-1 opacity-80">
+                    {r.is_staff_reply ? 'Staf Dukungan AwakAi' : r.user?.name}
+                  </div>
+                  <div>{r.message}</div>
+                </div>
+              ))}
+            </div>
+
+            {/* Reply Input Form */}
+            <form onSubmit={handleSendTicketReply} className="pt-3 border-t border-slate-100 flex gap-2">
+              <input
+                type="text"
+                placeholder="Tulis balasan untuk pelanggan..."
+                value={replyMessage}
+                onChange={e => setReplyMessage(e.target.value)}
+                required
+                className="flex-1 px-3.5 py-2 rounded-xl border border-slate-200 text-xs focus:outline-none focus:ring-2 focus:ring-brand-500"
+              />
+              <button
+                type="submit"
+                disabled={actionLoading}
+                className="px-4 py-2 rounded-xl bg-brand-600 hover:bg-brand-700 text-white font-bold text-xs flex items-center gap-1.5"
+              >
+                <Send className="w-3.5 h-3.5" />
+                <span>Kirim</span>
+              </button>
+            </form>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+};

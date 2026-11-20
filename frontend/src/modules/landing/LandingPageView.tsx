@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useState, useEffect } from 'react';
 import {
   Sparkles,
   ArrowRight,
@@ -15,6 +15,7 @@ import {
   Linkedin,
   Send
 } from 'lucide-react';
+import api from '../../services/api';
 
 interface LandingPageViewProps {
   onGetStarted: () => void;
@@ -25,13 +26,29 @@ export const LandingPageView: React.FC<LandingPageViewProps> = ({
   onGetStarted,
   onLogin,
 }) => {
+  const [cmsData, setCmsData] = useState<any>(null);
+
+  useEffect(() => {
+    api.get('/cms/landing')
+      .then(res => {
+        if (res.data.success) {
+          setCmsData(res.data.data);
+        }
+      })
+      .catch(() => {
+        // Fallback to static defaults
+      });
+  }, []);
+
+  const heroBadge = cmsData?.hero?.badge || 'Platform Multi-Tenant AI Social Media Management Terintegrasi';
+  const heroSubtitle = cmsData?.hero?.subtitle || 'Dari pembuatan ide naskah, generate variasi platform, transcoding video FFmpeg otomatis, alur approval bertingkat, hingga eksekusi antrean penerbitan mandiri ke Instagram, YouTube, TikTok, Facebook, LinkedIn, dan Telegram.';
   return (
     <div className="space-y-24 pb-20">
       {/* Hero Section */}
       <section className="relative pt-12 pb-20 px-4 sm:px-6 lg:px-8 text-center max-w-5xl mx-auto overflow-hidden">
         <div className="inline-flex items-center space-x-2 px-3 py-1.5 rounded-full bg-brand-50 border border-brand-200/80 text-brand-700 text-xs font-bold mb-8">
           <Sparkles className="w-3.5 h-3.5 text-brand-600" />
-          <span>Platform Multi-Tenant AI Social Media Management Terintegrasi</span>
+          <span>{heroBadge}</span>
         </div>
 
         <h1 className="text-4xl sm:text-6xl font-black text-navy-900 tracking-tight leading-[1.15]">
@@ -39,7 +56,7 @@ export const LandingPageView: React.FC<LandingPageViewProps> = ({
         </h1>
 
         <p className="mt-6 text-lg sm:text-xl text-slate-600 max-w-3xl mx-auto font-normal leading-relaxed">
-          Dari pembuatan ide naskah, generate variasi platform, transcoding video FFmpeg otomatis, alur approval bertingkat, hingga eksekusi antrean penerbitan mandiri ke Instagram, YouTube, TikTok, Facebook, LinkedIn, dan Telegram.
+          {heroSubtitle}
         </p>
 
         <div className="mt-10 flex flex-col sm:flex-row items-center justify-center gap-4">
