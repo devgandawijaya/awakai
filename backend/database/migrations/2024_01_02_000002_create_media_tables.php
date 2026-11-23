@@ -16,8 +16,11 @@ return new class extends Migration
             $table->timestamp('created_at')->useCurrent();
 
             $table->foreign('company_id')->references('id')->on('companies')->onDelete('cascade');
-            $table->foreign('parent_folder_id')->references('id')->on('media_folders')->onDelete('cascade');
             $table->index(['company_id', 'parent_folder_id'], 'idx_media_folders_company');
+        });
+
+        Schema::table('media_folders', function (Blueprint $table) {
+            $table->foreign('parent_folder_id')->references('id')->on('media_folders')->onDelete('cascade');
         });
 
         Schema::create('media_assets', function (Blueprint $table) {

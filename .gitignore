@@ -26,6 +26,8 @@ backend/storage/framework/views/*
 !backend/storage/framework/sessions/.gitkeep
 !backend/storage/framework/views/.gitkeep
 !backend/storage/logs/.gitkeep
+backend/bootstrap/cache/*
+!backend/bootstrap/cache/.gitkeep
 
 # System & IDE files
 .DS_Store

@@ -8,6 +8,17 @@ use Illuminate\Foundation\Console\Kernel as BaseConsoleKernel;
 class ConsoleKernel extends BaseConsoleKernel
 {
     /**
+     * The Artisan commands provided by the application.
+     *
+     * @var array
+     */
+    protected $commands = [
+        \App\Modules\Social\Commands\RefreshSocialTokensCommand::class,
+        \App\Modules\Publishing\Commands\DispatchScheduledPostsCommand::class,
+        \App\Modules\Analytics\Commands\SyncPlatformMetricsCommand::class,
+    ];
+
+    /**
      * Define the application's command schedule.
      */
     protected function schedule(Schedule $schedule): void
@@ -30,13 +41,12 @@ class ConsoleKernel extends BaseConsoleKernel
      */
     protected function commands(): void
     {
-        $this->load(__DIR__.'/Commands');
-        $this->commands([
-            \App\Modules\Social\Commands\RefreshSocialTokensCommand::class,
-            \App\Modules\Publishing\Commands\DispatchScheduledPostsCommand::class,
-            \App\Modules\Analytics\Commands\SyncPlatformMetricsCommand::class,
-        ]);
+        if (is_dir(__DIR__.'/Commands')) {
+            $this->load(__DIR__.'/Commands');
+        }
 
-        require base_path('routes/console.php');
+        if (file_exists(base_path('routes/console.php'))) {
+            require base_path('routes/console.php');
+        }
     }
 }

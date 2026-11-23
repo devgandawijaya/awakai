@@ -31,6 +31,7 @@ class HttpKernel extends BaseHttpKernel
     protected $middlewareAliases = [
         'auth' => \Illuminate\Auth\Middleware\Authenticate::class,
         'auth.sanctum' => \Laravel\Sanctum\Http\Middleware\EnsureFrontendRequestsAreStateful::class,
+        'throttle' => \Illuminate\Routing\Middleware\ThrottleRequests::class,
         'tenant.context' => \App\Core\Middleware\EnsureValidCompanyContext::class,
         'tenant.quota' => \App\Core\Middleware\CheckTenantQuota::class,
         'super.admin' => \App\Core\Middleware\EnsureSuperAdmin::class,
