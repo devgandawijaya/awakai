@@ -101,4 +101,110 @@ class AuthController extends Controller
             statusCode: 200
         );
     }
+
+    /**
+     * Minta link/token pemulihan kata sandi.
+     */
+    public function forgotPassword(Request $request): JsonResponse
+    {
+        $request->validate([
+            'email' => ['required', 'email'],
+        ]);
+
+        $result = $this->authService->forgotPassword($request->input('email'));
+
+        return ApiResponse::success(
+            data: $result,
+            message: $result['message'],
+            statusCode: 200
+        );
+    }
+
+    /**
+     * Reset kata sandi dengan token.
+     */
+    public function resetPassword(Request $request): JsonResponse
+    {
+        $request->validate([
+            'email' => ['required', 'email'],
+            'token' => ['required', 'string'],
+            'password' => ['required', 'string', 'min:8', 'confirmed'],
+        ]);
+
+        $this->authService->resetPassword(
+            $request->input('email'),
+            $request->input('token'),
+            $request->input('password')
+        );
+
+        return ApiResponse::success(
+            data: null,
+            message: 'Kata sandi berhasil direset. Silakan login kembali dengan sandi baru.',
+            statusCode: 200
+        );
+    }
+
+    /**
+     * Dapatkan daftar sesi aktif perangkat pengguna.
+     */
+    public function sessions(Request $request): JsonResponse
+    {
+        $sessions = $this->authService->getUserSessions($request->user()->id);
+
+        return ApiResponse::success(
+            data: $sessions,
+            message: 'Daftar sesi aktif berhasil dimuat.'
+        );
+    }
+
+    /**
+     * Cabut satu sesi aktif.
+     */
+    public function revokeSession(Request $request, string $sessionId): JsonResponse
+    {
+        $revoked = $this->authService->revokeSession($request->user()->id, $sessionId);
+
+        return ApiResponse::success(
+            data: ['revoked' => $revoked],
+            message: $revoked ? 'Sesi berhasil dicabut.' : 'Sesi tidak ditemukan.'
+        );
+    }
+
+    /**
+     * Dapatkan riwayat aktivitas login akun pengguna.
+     */
+    public function loginHistory(Request $request): JsonResponse
+    {
+        $history = $this->authService->getLoginHistory($request->user()->id);
+
+        return ApiResponse::success(
+            data: $history,
+            message: 'Riwayat login berhasil dimuat.'
+        );
+    }
+
+    /**
+     * Perbarui profil pengguna login (nama, avatar, kata sandi).
+     */
+    public function updateProfile(Request $request): JsonResponse
+    {
+        $validated = $request->validate([
+            'name' => ['sometimes', 'string', 'max:255'],
+            'avatar_url' => ['nullable', 'string', 'max:1024'],
+            'current_password' => ['nullable', 'string'],
+            'new_password' => ['nullable', 'string', 'min:8', 'confirmed'],
+        ]);
+
+        $user = $this->authService->updateProfile($request->user(), $validated);
+
+        return ApiResponse::success(
+            data: [
+                'id' => $user->id,
+                'name' => $user->name,
+                'email' => $user->email,
+                'avatar_url' => $user->avatar_url,
+            ],
+            message: 'Profil berhasil diperbarui.'
+        );
+    }
 }

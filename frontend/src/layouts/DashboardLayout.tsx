@@ -60,6 +60,7 @@ export const DashboardLayout: React.FC<DashboardLayoutProps> = ({
     { key: 'billing', label: 'Langganan & Kuota', icon: CreditCard },
     { key: 'helpdesk', label: 'Pusat Bantuan', icon: LifeBuoy },
     { key: 'settings', label: 'Pengaturan Brand', icon: Settings },
+    { key: 'workspace-settings', label: 'Pengaturan Akun', icon: Building2 },
     ...(isSuperAdmin ? [{ key: 'admin', label: 'Super Admin', icon: ShieldAlert }] : []),
   ];
 

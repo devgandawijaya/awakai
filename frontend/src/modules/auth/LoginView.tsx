@@ -3,6 +3,7 @@ import { Mail, Lock, Loader2, AlertCircle } from 'lucide-react';
 import api from '../../services/api';
 import { useAuthStore } from '../../stores/authStore';
 import { useWorkspaceStore } from '../../stores/workspaceStore';
+import { ForgotPasswordModal } from './ForgotPasswordModal';
 
 interface LoginViewProps {
   onSuccess: () => void;
@@ -17,6 +18,7 @@ export const LoginView: React.FC<LoginViewProps> = ({
   const [password, setPassword] = useState('');
   const [isLoading, setIsLoading] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [isForgotModalOpen, setIsForgotModalOpen] = useState(false);
 
   const { setAuth } = useAuthStore();
   const { setActiveCompany } = useWorkspaceStore();
@@ -94,9 +96,13 @@ export const LoginView: React.FC<LoginViewProps> = ({
           <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider">
             Kata Sandi
           </label>
-          <a href="#" className="text-xs font-semibold text-brand-600 hover:text-brand-500">
+          <button
+            type="button"
+            onClick={() => setIsForgotModalOpen(true)}
+            className="text-xs font-semibold text-brand-600 hover:text-brand-500"
+          >
             Lupa kata sandi?
-          </a>
+          </button>
         </div>
         <div className="relative">
           <div className="absolute inset-y-0 left-0 pl-3.5 flex items-center pointer-events-none text-slate-400">
@@ -163,6 +169,12 @@ export const LoginView: React.FC<LoginViewProps> = ({
           </button>
         </p>
       </div>
+
+      <ForgotPasswordModal
+        isOpen={isForgotModalOpen}
+        onClose={() => setIsForgotModalOpen(false)}
+        initialEmail={email}
+      />
     </form>
   );
 };

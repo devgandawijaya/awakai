@@ -67,4 +67,18 @@ class CompanyController extends Controller
             message: 'Daftar perusahaan berhasil dimuat.'
         );
     }
+
+    /**
+     * Dapatkan daftar log aktivitas audit perusahaan.
+     */
+    public function auditLogs(Request $request): JsonResponse
+    {
+        $companyId = App::make('current_company_id');
+        $logs = $this->companyService->getCompanyAuditLogs($companyId);
+
+        return ApiResponse::success(
+            data: $logs,
+            message: 'Audit log aktivitas perusahaan berhasil dimuat.'
+        );
+    }
 }

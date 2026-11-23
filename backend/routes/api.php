@@ -43,6 +43,8 @@ Route::prefix('v1')->group(function () {
     Route::prefix('auth')->group(function () {
         Route::post('/register', [AuthController::class, 'register']);
         Route::post('/login', [AuthController::class, 'login'])->middleware('throttle:login');
+        Route::post('/forgot-password', [AuthController::class, 'forgotPassword']);
+        Route::post('/reset-password', [AuthController::class, 'resetPassword']);
     });
 
     // Public OAuth Callback from third-party social providers
@@ -51,15 +53,21 @@ Route::prefix('v1')->group(function () {
     // Public Payment Gateway Webhooks (Midtrans, Xendit, Stripe)
     Route::post('/billing/webhook/{gateway}', [PaymentWebhookController::class, 'handle'])->middleware('throttle:webhooks');
 
-    // Public Dynamic Landing Page CMS (Phase 9)
+    // Public Dynamic Landing Page CMS & Blogs
     Route::get('/cms/landing', [CmsLandingController::class, 'index']);
+    Route::get('/cms/blogs', [CmsLandingController::class, 'blogs']);
+    Route::post('/cms/contact', [CmsLandingController::class, 'submitContact']);
 
     // Authenticated Global Routes (Stateless Sanctum Bearer Token)
     Route::middleware('auth:sanctum')->group(function () {
         Route::prefix('auth')->group(function () {
             Route::get('/me', [AuthController::class, 'me']);
+            Route::put('/profile', [AuthController::class, 'updateProfile']);
             Route::post('/logout', [AuthController::class, 'logout']);
             Route::post('/switch-workspace', [AuthController::class, 'switchWorkspace']);
+            Route::get('/sessions', [AuthController::class, 'sessions']);
+            Route::delete('/sessions/{id}', [AuthController::class, 'revokeSession']);
+            Route::get('/login-history', [AuthController::class, 'loginHistory']);
         });
 
         // Daftar perusahaan yang dapat diakses oleh user yang sedang login
@@ -71,6 +79,7 @@ Route::prefix('v1')->group(function () {
             Route::prefix('company')->group(function () {
                 Route::get('/profile', [CompanyController::class, 'profile']);
                 Route::put('/profile', [CompanyController::class, 'update']);
+                Route::get('/audit-logs', [CompanyController::class, 'auditLogs']);
             });
 
             // Team & Member Management (RBAC)
@@ -141,13 +150,15 @@ Route::prefix('v1')->group(function () {
                 Route::get('/stats', [PublishingController::class, 'stats']);
             });
 
-            // AI Content Studio (Phase 5)
+            // AI Content Studio (Phase 5 & 11)
             Route::prefix('ai')->middleware('throttle:ai_generation')->group(function () {
                 Route::post('/generate/caption', [AIController::class, 'generateCaption']);
                 Route::post('/generate/hashtags', [AIController::class, 'generateHashtags']);
                 Route::post('/generate/ideas', [AIController::class, 'generateIdeas']);
                 Route::post('/generate/script', [AIController::class, 'generateScript']);
                 Route::post('/generate/repurpose', [AIController::class, 'repurpose']);
+                Route::post('/generate/rewrite', [AIController::class, 'generateRewrite']);
+                Route::post('/generate/image-prompt', [AIController::class, 'generateImagePrompt']);
                 Route::get('/models', [AIController::class, 'models']);
                 Route::get('/credits', [AIController::class, 'credits']);
             });
@@ -185,12 +196,18 @@ Route::prefix('v1')->group(function () {
                 Route::get('/invoices/{id}/download', [BillingController::class, 'downloadInvoice']);
             });
 
-            // Tenant Support Tickets / Helpdesk (Phase 9)
+            // Tenant Support Tickets / Helpdesk (Phase 9 & 15)
             Route::prefix('tickets')->group(function () {
                 Route::get('/', [TenantTicketController::class, 'index']);
                 Route::post('/', [TenantTicketController::class, 'store']);
                 Route::get('/{id}', [TenantTicketController::class, 'show']);
                 Route::post('/{id}/reply', [TenantTicketController::class, 'reply']);
+            });
+
+            // Knowledge Base & Documentation (Phase 15)
+            Route::prefix('knowledge')->group(function () {
+                Route::get('/articles', [TenantTicketController::class, 'knowledgeArticles']);
+                Route::get('/articles/{slug}', [TenantTicketController::class, 'showArticle']);
             });
         });
 

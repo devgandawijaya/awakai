@@ -129,4 +129,57 @@ class AIController extends Controller
 
         return ApiResponse::success($balance, 'AI Credit balance retrieved successfully.');
     }
+
+    /**
+     * Rewrite content, adjust tone, or translate.
+     * POST /api/v1/ai/generate/rewrite
+     */
+    public function generateRewrite(Request $request): JsonResponse
+    {
+        $request->validate([
+            'text' => ['required', 'string'],
+            'target_tone' => ['nullable', 'string', 'max:128'],
+            'target_language' => ['nullable', 'string', 'max:10'],
+            'model' => ['nullable', 'string', 'max:64'],
+        ]);
+
+        $companyId = app('current_company_id');
+        $userId = auth()->id();
+
+        try {
+            $result = $this->aiService->generateRewrite($companyId, $userId, $request->only([
+                'text', 'target_tone', 'target_language', 'model'
+            ]));
+            return ApiResponse::success($result, 'Content rewritten successfully.');
+        } catch (Exception $e) {
+            return ApiResponse::error($e->getMessage(), null, 400);
+        }
+    }
+
+    /**
+     * Generate visual image and thumbnail creative prompts.
+     * POST /api/v1/ai/generate/image-prompt
+     */
+    public function generateImagePrompt(Request $request): JsonResponse
+    {
+        $request->validate([
+            'topic' => ['required', 'string'],
+            'platform' => ['nullable', 'string', 'max:32'],
+            'visual_style' => ['nullable', 'string', 'max:128'],
+            'aspect_ratio' => ['nullable', 'string', 'max:16'],
+            'model' => ['nullable', 'string', 'max:64'],
+        ]);
+
+        $companyId = app('current_company_id');
+        $userId = auth()->id();
+
+        try {
+            $result = $this->aiService->generateImagePrompt($companyId, $userId, $request->only([
+                'topic', 'platform', 'visual_style', 'aspect_ratio', 'model'
+            ]));
+            return ApiResponse::success($result, 'AI Image Prompts generated successfully.');
+        } catch (Exception $e) {
+            return ApiResponse::error($e->getMessage(), null, 400);
+        }
+    }
 }

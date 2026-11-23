@@ -9,7 +9,9 @@ import {
   Hash,
   Lightbulb,
   FileText,
-  Share2
+  Share2,
+  Wand2,
+  Image as ImageIcon
 } from 'lucide-react';
 import api from '../../services/api';
 
@@ -27,7 +29,7 @@ interface AIModel {
 }
 
 export const AIContentStudioView: React.FC = () => {
-  const [activeTab, setActiveTab] = useState<'caption' | 'hashtags' | 'ideas' | 'script' | 'repurpose'>('caption');
+  const [activeTab, setActiveTab] = useState<'caption' | 'hashtags' | 'ideas' | 'script' | 'repurpose' | 'rewrite' | 'image_prompt'>('caption');
   const [brands, setBrands] = useState<Brand[]>([]);
   const [selectedBrandId, setSelectedBrandId] = useState<string>('');
   const [models, setModels] = useState<AIModel[]>([]);
@@ -62,6 +64,19 @@ export const AIContentStudioView: React.FC = () => {
   // Repurpose form state
   const [repurposeSource, setRepurposeSource] = useState('');
   const [repurposeResults, setRepurposeResults] = useState<any[]>([]);
+
+  // Rewrite / Tone & Translator form state
+  const [rewriteSourceText, setRewriteSourceText] = useState('');
+  const [rewriteTone, setRewriteTone] = useState('Profesional dan meyakinkan');
+  const [rewriteLanguage, setRewriteLanguage] = useState('id');
+  const [rewriteResults, setRewriteResults] = useState<any[]>([]);
+
+  // Image & Thumbnail prompt generator form state
+  const [imageTopic, setImageTopic] = useState('');
+  const [imagePlatform, setImagePlatform] = useState('instagram');
+  const [imageStyle, setImageStyle] = useState('Modern 3D Minimalist');
+  const [imageAspectRatio, setImageAspectRatio] = useState('1:1');
+  const [imagePromptResults, setImagePromptResults] = useState<any[]>([]);
 
   useEffect(() => {
     fetchInitialData();
@@ -231,6 +246,59 @@ export const AIContentStudioView: React.FC = () => {
     }
   };
 
+  const handleGenerateRewrite = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!rewriteSourceText) return;
+
+    setIsGenerating(true);
+    setErrorMsg(null);
+
+    try {
+      const res = await api.post('/ai/generate/rewrite', {
+        text: rewriteSourceText,
+        target_tone: rewriteTone,
+        target_language: rewriteLanguage,
+        model: selectedModel,
+      });
+
+      if (res.data.success) {
+        setRewriteResults(res.data.data.rewrites || []);
+        setCreditBalance(res.data.data.remaining_credits);
+      }
+    } catch (err: any) {
+      setErrorMsg(err.response?.data?.message || 'Gagal menulis ulang konten.');
+    } finally {
+      setIsGenerating(false);
+    }
+  };
+
+  const handleGenerateImagePrompt = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!imageTopic) return;
+
+    setIsGenerating(true);
+    setErrorMsg(null);
+
+    try {
+      const res = await api.post('/ai/generate/image-prompt', {
+        topic: imageTopic,
+        platform: imagePlatform,
+        visual_style: imageStyle,
+        aspect_ratio: imageAspectRatio,
+        model: selectedModel,
+      });
+
+      if (res.data.success) {
+        setImagePromptResults(res.data.data.image_prompts || []);
+        setCreditBalance(res.data.data.remaining_credits);
+      }
+    } catch (err: any) {
+      setErrorMsg(err.response?.data?.message || 'Gagal menghasilkan prompt visual.');
+    } finally {
+      setIsGenerating(false);
+    }
+  };
+
   return (
     <div className="space-y-6 max-w-7xl mx-auto pb-12">
       {/* Header & Controls */}
@@ -298,6 +366,8 @@ export const AIContentStudioView: React.FC = () => {
           { key: 'ideas', label: 'Ide & Pilar Konten', icon: Lightbulb },
           { key: 'script', label: 'Naskah Video (Shorts/Reels)', icon: Video },
           { key: 'repurpose', label: 'Daur Ulang (Repurpose)', icon: Share2 },
+          { key: 'rewrite', label: 'Rewriter & Tone Changer', icon: Wand2 },
+          { key: 'image_prompt', label: 'Prompt Visual & Thumbnail', icon: ImageIcon },
         ].map((tab) => {
           const Icon = tab.icon;
           const isActive = activeTab === tab.key;
@@ -832,6 +902,241 @@ export const AIContentStudioView: React.FC = () => {
                 )}
               </div>
             ))}
+          </div>
+        </div>
+      )}
+
+      {/* Tab 6: AI Rewriter, Tone Changer & Translator */}
+      {activeTab === 'rewrite' && (
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
+          <form onSubmit={handleGenerateRewrite} className="lg:col-span-5 bg-white p-6 rounded-2xl border border-slate-200 shadow-sm space-y-4">
+            <h3 className="text-base font-bold text-navy-900 flex items-center gap-2">
+              <Wand2 className="w-5 h-5 text-brand-600" />
+              Tulis Ulang &amp; Ubah Nada Bicara
+            </h3>
+
+            <div>
+              <label className="block text-xs font-bold text-slate-700 mb-1.5 uppercase">
+                Teks Sumber Konten *
+              </label>
+              <textarea
+                required
+                rows={5}
+                placeholder="Tempelkan draf teks postingan, paragraf caption lama, atau materi tulisan yang ingin dipoles ulang..."
+                value={rewriteSourceText}
+                onChange={(e) => setRewriteSourceText(e.target.value)}
+                className="w-full text-xs border border-slate-300 rounded-xl p-3 focus:outline-none focus:ring-2 focus:ring-brand-500"
+              />
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label className="block text-xs font-bold text-slate-700 mb-1.5 uppercase">
+                  Target Nada Bicara (Tone)
+                </label>
+                <select
+                  value={rewriteTone}
+                  onChange={(e) => setRewriteTone(e.target.value)}
+                  className="w-full text-xs border border-slate-300 rounded-xl p-2.5 bg-slate-50 text-slate-700 focus:outline-none focus:ring-2 focus:ring-brand-500"
+                >
+                  <option value="Profesional dan berwibawa">Profesional &amp; Berwibawa</option>
+                  <option value="Santai, akrab, dan bersahabat">Santai &amp; Bersahabat</option>
+                  <option value="Antusias, persuasif, dan mendesak (FOMO)">Persuasif &amp; FOMO</option>
+                  <option value="Informatif, edukatif, dan to the point">Edukatif &amp; Padat</option>
+                  <option value="Lucu, menghibur, dan witty">Humoris &amp; Menghibur</option>
+                </select>
+              </div>
+
+              <div>
+                <label className="block text-xs font-bold text-slate-700 mb-1.5 uppercase">
+                  Bahasa Target
+                </label>
+                <select
+                  value={rewriteLanguage}
+                  onChange={(e) => setRewriteLanguage(e.target.value)}
+                  className="w-full text-xs border border-slate-300 rounded-xl p-2.5 bg-slate-50 text-slate-700 focus:outline-none focus:ring-2 focus:ring-brand-500"
+                >
+                  <option value="id">Bahasa Indonesia</option>
+                  <option value="en">English (US)</option>
+                  <option value="ms">Bahasa Melayu</option>
+                </select>
+              </div>
+            </div>
+
+            <button
+              type="submit"
+              disabled={isGenerating}
+              className="w-full py-3 rounded-xl gradient-ai-bg text-white font-bold text-xs shadow-md shadow-brand-500/20 hover:opacity-95 transition flex items-center justify-center gap-2 disabled:opacity-50"
+            >
+              <Wand2 className="w-4 h-4" />
+              {isGenerating ? 'Menulis Ulang Teks...' : 'Tulis Ulang Konten'}
+            </button>
+          </form>
+
+          <div className="lg:col-span-7 space-y-4">
+            {rewriteResults.length === 0 ? (
+              <div className="h-full min-h-[300px] flex flex-col items-center justify-center text-center p-8 bg-white rounded-2xl border border-dashed border-slate-300 text-slate-400">
+                <Wand2 className="w-10 h-10 mb-2 opacity-30 text-brand-600" />
+                <p className="text-xs">Masukkan teks draf di samping dan klik "Tulis Ulang Konten" untuk melihat variasi gaya bahasa.</p>
+              </div>
+            ) : (
+              rewriteResults.map((item, idx) => (
+                <div key={idx} className="bg-white p-5 rounded-2xl border border-slate-200 shadow-sm">
+                  <div className="flex items-center justify-between mb-2">
+                    <span className="text-xs font-bold text-navy-900">{item.headline || `Variasi #${idx + 1}`}</span>
+                    <button
+                      onClick={() => handleCopyText(item.rewritten_text, idx)}
+                      className="text-xs text-brand-600 font-semibold hover:underline flex items-center gap-1"
+                    >
+                      <Copy className="w-3.5 h-3.5" />
+                      {copiedIndex === idx ? 'Tersalin!' : 'Salin Teks'}
+                    </button>
+                  </div>
+                  <p className="text-xs text-slate-700 leading-relaxed whitespace-pre-line p-3 rounded-xl bg-slate-50 border border-slate-100">
+                    {item.rewritten_text}
+                  </p>
+                  <span className="inline-block mt-2 text-[10px] font-semibold text-slate-400">
+                    Tone: {item.tone_applied}
+                  </span>
+                </div>
+              ))
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* Tab 7: AI Image & Thumbnail Prompt Generator */}
+      {activeTab === 'image_prompt' && (
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
+          <form onSubmit={handleGenerateImagePrompt} className="lg:col-span-5 bg-white p-6 rounded-2xl border border-slate-200 shadow-sm space-y-4">
+            <h3 className="text-base font-bold text-navy-900 flex items-center gap-2">
+              <ImageIcon className="w-5 h-5 text-brand-600" />
+              Generator Prompt Visual &amp; Thumbnail
+            </h3>
+
+            <div>
+              <label className="block text-xs font-bold text-slate-700 mb-1.5 uppercase">
+                Konsep / Topik Visual *
+              </label>
+              <textarea
+                required
+                rows={3}
+                placeholder="Misal: Robot AI futuristik melayang di atas kota Jakarta dengan pencahayaan neon ungu..."
+                value={imageTopic}
+                onChange={(e) => setImageTopic(e.target.value)}
+                className="w-full text-xs border border-slate-300 rounded-xl p-3 focus:outline-none focus:ring-2 focus:ring-brand-500"
+              />
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label className="block text-xs font-bold text-slate-700 mb-1.5 uppercase">
+                  Platform Target
+                </label>
+                <select
+                  value={imagePlatform}
+                  onChange={(e) => setImagePlatform(e.target.value)}
+                  className="w-full text-xs border border-slate-300 rounded-xl p-2.5 bg-slate-50 text-slate-700 focus:outline-none focus:ring-2 focus:ring-brand-500"
+                >
+                  <option value="instagram">Instagram Feed</option>
+                  <option value="youtube">YouTube Thumbnail</option>
+                  <option value="tiktok">TikTok Cover</option>
+                  <option value="linkedin">LinkedIn Banner</option>
+                </select>
+              </div>
+
+              <div>
+                <label className="block text-xs font-bold text-slate-700 mb-1.5 uppercase">
+                  Aspek Rasio
+                </label>
+                <select
+                  value={imageAspectRatio}
+                  onChange={(e) => setImageAspectRatio(e.target.value)}
+                  className="w-full text-xs border border-slate-300 rounded-xl p-2.5 bg-slate-50 text-slate-700 focus:outline-none focus:ring-2 focus:ring-brand-500"
+                >
+                  <option value="1:1">1:1 (Persegi - Feed)</option>
+                  <option value="9:16">9:16 (Vertikal - Reels/Shorts)</option>
+                  <option value="16:9">16:9 (Horizontal - Thumbnail YT)</option>
+                  <option value="4:5">4:5 (Potret Instagram)</option>
+                </select>
+              </div>
+            </div>
+
+            <div>
+              <label className="block text-xs font-bold text-slate-700 mb-1.5 uppercase">
+                Gaya Seni Visual
+              </label>
+              <select
+                value={imageStyle}
+                onChange={(e) => setImageStyle(e.target.value)}
+                className="w-full text-xs border border-slate-300 rounded-xl p-2.5 bg-slate-50 text-slate-700 focus:outline-none focus:ring-2 focus:ring-brand-500"
+              >
+                <option value="Modern 3D Minimalist">Modern 3D Minimalist (Blender style)</option>
+                <option value="Photorealistic Cinematic">Photorealistic Cinematic (8K HDR)</option>
+                <option value="Vibrant Vector Illustration">Vibrant Vector Illustration</option>
+                <option value="Cyberpunk Neon Aesthetic">Cyberpunk Neon Aesthetic</option>
+                <option value="Studio Product Photography">Studio Product Photography</option>
+              </select>
+            </div>
+
+            <button
+              type="submit"
+              disabled={isGenerating}
+              className="w-full py-3 rounded-xl gradient-ai-bg text-white font-bold text-xs shadow-md shadow-brand-500/20 hover:opacity-95 transition flex items-center justify-center gap-2 disabled:opacity-50"
+            >
+              <Sparkles className="w-4 h-4" />
+              {isGenerating ? 'Menyusun Prompt Visual...' : 'Buat Prompt Gambar AI'}
+            </button>
+          </form>
+
+          <div className="lg:col-span-7 space-y-4">
+            {imagePromptResults.length === 0 ? (
+              <div className="h-full min-h-[300px] flex flex-col items-center justify-center text-center p-8 bg-white rounded-2xl border border-dashed border-slate-300 text-slate-400">
+                <ImageIcon className="w-10 h-10 mb-2 opacity-30 text-brand-600" />
+                <p className="text-xs">Formula prompt Midjourney &amp; DALL-E 3 akan muncul di sini.</p>
+              </div>
+            ) : (
+              imagePromptResults.map((promptItem, idx) => (
+                <div key={idx} className="bg-white p-5 rounded-2xl border border-slate-200 shadow-sm space-y-3">
+                  <div className="flex items-center justify-between">
+                    <span className="text-xs font-bold text-navy-900">{promptItem.concept_title}</span>
+                    <button
+                      onClick={() => handleCopyText(promptItem.prompt_english, idx + 100)}
+                      className="text-xs text-brand-600 font-semibold hover:underline flex items-center gap-1"
+                    >
+                      <Copy className="w-3.5 h-3.5" />
+                      {copiedIndex === idx + 100 ? 'Tersalin!' : 'Salin Prompt'}
+                    </button>
+                  </div>
+
+                  <div>
+                    <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400 block mb-1">
+                      Prompt Bahasa Inggris (Siap Paste ke Midjourney / DALL-E):
+                    </span>
+                    <p className="text-xs font-mono bg-slate-900 text-emerald-400 p-3 rounded-xl whitespace-pre-line leading-relaxed">
+                      {promptItem.prompt_english}
+                    </p>
+                  </div>
+
+                  {promptItem.negative_prompt && (
+                    <div>
+                      <span className="text-[10px] font-bold uppercase tracking-wider text-rose-500 block mb-1">
+                        Negative Prompt:
+                      </span>
+                      <p className="text-xs font-mono bg-rose-50 text-rose-800 p-2.5 rounded-lg border border-rose-200">
+                        {promptItem.negative_prompt}
+                      </p>
+                    </div>
+                  )}
+
+                  {promptItem.creative_notes && (
+                    <p className="text-[11px] text-slate-500 italic pt-2 border-t border-slate-100">
+                      Catatan Kreatif: {promptItem.creative_notes}
+                    </p>
+                  )}
+                </div>
+              ))
+            )}
           </div>
         </div>
       )}

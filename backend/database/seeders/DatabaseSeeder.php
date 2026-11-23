@@ -18,6 +18,7 @@ class DatabaseSeeder extends Seeder
             SocialPlatformSeeder::class,
             IntegrationGuideSeeder::class,
             AIStudioSeeder::class,
+            KnowledgeAndBlogSeeder::class,
             InitialTenantSeeder::class,
         ]);
     }

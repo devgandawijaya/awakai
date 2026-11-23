@@ -5,7 +5,12 @@ import {
   Send,
   RefreshCw,
   CheckCircle2,
-  Clock
+  Clock,
+  BookOpen,
+  ChevronRight,
+  X,
+  ExternalLink,
+  Video
 } from 'lucide-react';
 import api from '../../services/api';
 
@@ -32,7 +37,12 @@ interface TicketItem {
 }
 
 export const SupportTicketView: React.FC = () => {
+  const [activeMainTab, setActiveMainTab] = useState<'knowledge' | 'tickets'>('knowledge');
   const [tickets, setTickets] = useState<TicketItem[]>([]);
+  const [articles, setArticles] = useState<any[]>([]);
+  const [selectedCategory, setSelectedCategory] = useState<string>('all');
+  const [selectedArticle, setSelectedArticle] = useState<any | null>(null);
+  const [searchQuery, setSearchQuery] = useState<string>('');
   const [loading, setLoading] = useState<boolean>(true);
   const [actionLoading, setActionLoading] = useState<boolean>(false);
   const [feedback, setFeedback] = useState<string | null>(null);
@@ -49,8 +59,26 @@ export const SupportTicketView: React.FC = () => {
   const [replyMessage, setReplyMessage] = useState<string>('');
 
   useEffect(() => {
-    fetchTickets();
-  }, []);
+    if (activeMainTab === 'tickets') {
+      fetchTickets();
+    } else {
+      fetchArticles();
+    }
+  }, [activeMainTab, selectedCategory]);
+
+  const fetchArticles = async () => {
+    setLoading(true);
+    try {
+      const res = await api.get(`/knowledge/articles?category=${selectedCategory}`);
+      if (res.data.success) {
+        setArticles(res.data.data || []);
+      }
+    } catch {
+      // Ignore
+    } finally {
+      setLoading(false);
+    }
+  };
 
   const fetchTickets = async () => {
     setLoading(true);
@@ -162,22 +190,58 @@ export const SupportTicketView: React.FC = () => {
         </div>
 
         <div className="flex items-center gap-2">
-          <button
-            onClick={fetchTickets}
-            disabled={loading}
-            className="flex items-center gap-1.5 px-3 py-2 rounded-xl border border-slate-200 hover:bg-slate-50 text-slate-700 text-xs font-bold shadow-sm"
-          >
-            <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin text-brand-600' : ''}`} />
-            <span>Segarkan</span>
-          </button>
-          <button
-            onClick={() => setIsCreateModalOpen(true)}
-            className="flex items-center gap-1.5 px-4 py-2 rounded-xl bg-brand-600 hover:bg-brand-700 text-white text-xs font-bold shadow-md shadow-brand-500/20"
-          >
-            <Plus className="w-3.5 h-3.5" />
-            <span>Buat Tiket Baru</span>
-          </button>
+          {activeMainTab === 'tickets' && (
+            <>
+              <button
+                onClick={fetchTickets}
+                disabled={loading}
+                className="flex items-center gap-1.5 px-3 py-2 rounded-xl border border-slate-200 hover:bg-slate-50 text-slate-700 text-xs font-bold shadow-sm"
+              >
+                <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin text-brand-600' : ''}`} />
+                <span>Segarkan</span>
+              </button>
+              <button
+                onClick={() => setIsCreateModalOpen(true)}
+                className="flex items-center gap-1.5 px-4 py-2 rounded-xl bg-brand-600 hover:bg-brand-700 text-white text-xs font-bold shadow-md shadow-brand-500/20"
+              >
+                <Plus className="w-3.5 h-3.5" />
+                <span>Buat Tiket Baru</span>
+              </button>
+            </>
+          )}
+          {activeMainTab === 'knowledge' && (
+            <button
+              onClick={() => { setActiveMainTab('tickets'); setIsCreateModalOpen(true); }}
+              className="flex items-center gap-1.5 px-4 py-2 rounded-xl bg-brand-600 hover:bg-brand-700 text-white text-xs font-bold shadow-md shadow-brand-500/20"
+            >
+              <LifeBuoy className="w-3.5 h-3.5" />
+              <span>Butuh Bantuan Personal?</span>
+            </button>
+          )}
         </div>
+      </div>
+
+      {/* Main Tabs */}
+      <div className="flex space-x-2 border-b border-slate-200 pb-1 text-xs font-bold">
+        <button
+          onClick={() => setActiveMainTab('knowledge')}
+          className={`flex items-center space-x-2 px-4 py-2.5 rounded-xl transition-colors ${
+            activeMainTab === 'knowledge' ? 'bg-white text-brand-700 shadow-sm border border-slate-200' : 'text-slate-600 hover:text-navy-900'
+          }`}
+        >
+          <BookOpen className="w-4 h-4" />
+          <span>Pusat Bantuan & Panduan</span>
+        </button>
+
+        <button
+          onClick={() => setActiveMainTab('tickets')}
+          className={`flex items-center space-x-2 px-4 py-2.5 rounded-xl transition-colors ${
+            activeMainTab === 'tickets' ? 'bg-white text-brand-700 shadow-sm border border-slate-200' : 'text-slate-600 hover:text-navy-900'
+          }`}
+        >
+          <LifeBuoy className="w-4 h-4" />
+          <span>Tiket Bantuan Saya ({tickets.length})</span>
+        </button>
       </div>
 
       {feedback && (
@@ -190,7 +254,139 @@ export const SupportTicketView: React.FC = () => {
         </div>
       )}
 
-      {/* Main Grid: Ticket List (Left) & Conversation (Right) */}
+      {/* Tab 1: Knowledge Base */}
+      {activeMainTab === 'knowledge' && (
+        <div className="space-y-6">
+          {/* Categories Filter & Search */}
+          <div className="flex flex-col sm:flex-row items-center justify-between gap-4 bg-white p-4 rounded-2xl border border-slate-200 shadow-sm">
+            <div className="flex flex-wrap items-center gap-2">
+              {[
+                { key: 'all', label: 'Semua Kategori' },
+                { key: 'integration', label: 'Integrasi Media Sosial' },
+                { key: 'guide', label: 'Panduan Alur Kerja' },
+                { key: 'faq', label: 'FAQ Kuota & Billing' },
+                { key: 'release_notes', label: 'Catatan Rilis v1.0' },
+              ].map(c => (
+                <button
+                  key={c.key}
+                  onClick={() => setSelectedCategory(c.key)}
+                  className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition ${
+                    selectedCategory === c.key
+                      ? 'bg-navy-900 text-white'
+                      : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+                  }`}
+                >
+                  {c.label}
+                </button>
+              ))}
+            </div>
+
+            <div className="w-full sm:w-64">
+              <input
+                type="text"
+                placeholder="Cari artikel / topik..."
+                value={searchQuery}
+                onChange={e => setSearchQuery(e.target.value)}
+                className="w-full px-3.5 py-1.5 rounded-xl border border-slate-200 text-xs focus:ring-2 focus:ring-brand-500 focus:outline-none"
+              />
+            </div>
+          </div>
+
+          {/* Articles Grid */}
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
+            {articles
+              .filter(a => !searchQuery || a.title.toLowerCase().includes(searchQuery.toLowerCase()) || a.content.toLowerCase().includes(searchQuery.toLowerCase()))
+              .map(article => (
+                <div
+                  key={article.id}
+                  onClick={() => setSelectedArticle(article)}
+                  className="bg-white p-6 rounded-2xl border border-slate-200 shadow-sm hover:shadow-md hover:border-brand-300 transition-all cursor-pointer flex flex-col justify-between"
+                >
+                  <div>
+                    <div className="flex items-center justify-between mb-3">
+                      <span className="text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-md bg-brand-50 text-brand-700 border border-brand-100">
+                        {article.category}
+                      </span>
+                      {article.video_url && (
+                        <span className="flex items-center gap-1 text-[10px] text-amber-600 font-bold bg-amber-50 px-2 py-0.5 rounded-md">
+                          <Video className="w-3 h-3" />
+                          <span>Video</span>
+                        </span>
+                      )}
+                    </div>
+                    <h3 className="text-sm font-bold text-navy-900 mb-2 line-clamp-2">
+                      {article.title}
+                    </h3>
+                    <p className="text-xs text-slate-500 line-clamp-3 leading-relaxed">
+                      {article.content}
+                    </p>
+                  </div>
+
+                  <div className="pt-4 mt-4 border-t border-slate-100 flex items-center justify-between text-xs font-bold text-brand-600">
+                    <span>Baca Panduan Lengkap</span>
+                    <ChevronRight className="w-4 h-4" />
+                  </div>
+                </div>
+              ))}
+          </div>
+
+          {/* Full Article Modal */}
+          {selectedArticle && (
+            <div className="fixed inset-0 z-50 bg-navy-950/40 backdrop-blur-sm flex items-center justify-center p-4">
+              <div className="bg-white rounded-2xl max-w-2xl w-full shadow-2xl border border-slate-100 overflow-hidden max-h-[85vh] flex flex-col">
+                <div className="px-6 py-4 border-b border-slate-100 flex items-center justify-between">
+                  <span className="text-xs font-bold uppercase tracking-wider px-2.5 py-1 rounded-md bg-brand-50 text-brand-700">
+                    {selectedArticle.category}
+                  </span>
+                  <button onClick={() => setSelectedArticle(null)} className="text-slate-400 hover:text-slate-600 p-1">
+                    <X className="w-4 h-4" />
+                  </button>
+                </div>
+
+                <div className="p-6 overflow-y-auto space-y-4">
+                  <h2 className="text-lg font-bold text-navy-900">
+                    {selectedArticle.title}
+                  </h2>
+
+                  {selectedArticle.video_url && (
+                    <div className="p-3 bg-amber-50 rounded-xl border border-amber-200 text-xs flex items-center justify-between">
+                      <div className="flex items-center gap-2 text-amber-900 font-medium">
+                        <Video className="w-4 h-4 text-amber-600" />
+                        <span>Tersedia tutorial video pendukung untuk materi ini</span>
+                      </div>
+                      <a
+                        href={selectedArticle.video_url}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="text-xs font-bold text-amber-800 hover:underline flex items-center gap-1"
+                      >
+                        <span>Tonton</span>
+                        <ExternalLink className="w-3 h-3" />
+                      </a>
+                    </div>
+                  )}
+
+                  <div className="text-xs text-slate-700 leading-relaxed whitespace-pre-line p-4 rounded-xl bg-slate-50 border border-slate-100 font-sans">
+                    {selectedArticle.content}
+                  </div>
+                </div>
+
+                <div className="px-6 py-3 border-t border-slate-100 bg-slate-50 flex justify-end">
+                  <button
+                    onClick={() => setSelectedArticle(null)}
+                    className="px-4 py-2 rounded-xl bg-navy-900 text-white text-xs font-bold hover:bg-navy-800"
+                  >
+                    Tutup
+                  </button>
+                </div>
+              </div>
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* Tab 2: Tickets System */}
+      {activeMainTab === 'tickets' && (
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
         {/* Ticket List (5 cols) */}
         <div className="lg:col-span-5 bg-white p-5 rounded-2xl border border-slate-200 shadow-sm space-y-3">
@@ -310,6 +506,7 @@ export const SupportTicketView: React.FC = () => {
           )}
         </div>
       </div>
+      )}
 
       {/* Create Ticket Modal */}
       {isCreateModalOpen && (

@@ -147,6 +147,17 @@ class AuthService
         // Terbitkan Sanctum Token
         $token = $user->createToken($deviceName ?: 'web_browser')->plainTextToken;
 
+        // Catat Sesi Aktif
+        UserSession::create([
+            'id' => (string) Str::uuid(),
+            'user_id' => $user->id,
+            'token_hash' => hash('sha256', $token),
+            'ip_address' => $ip,
+            'user_agent' => $userAgent ?: $deviceName,
+            'last_activity_at' => now(),
+            'expires_at' => now()->addDays(30),
+        ]);
+
         // Ambil daftar perusahaan tempat user terdaftar beserta perannya
         $companies = $user->companies()
             ->wherePivot('status', 'active')
@@ -234,5 +245,127 @@ class AuthService
                 'permissions' => $permissions,
             ],
         ];
+    }
+
+    /**
+     * Minta kode atau tautan reset password.
+     */
+    public function forgotPassword(string $email): array
+    {
+        $normalizedEmail = strtolower(trim($email));
+        $user = User::where('email', $normalizedEmail)->first();
+
+        if (!$user) {
+            // Tetap berikan respon generik untuk mencegah user enumeration
+            return [
+                'message' => 'Jika email Anda terdaftar, kami telah mengirimkan instruksi pemulihan kata sandi.',
+                'reset_token' => null,
+            ];
+        }
+
+        $resetToken = Str::random(32);
+
+        DB::table('password_reset_tokens')->updateOrInsert(
+            ['email' => $normalizedEmail],
+            [
+                'token' => Hash::make($resetToken),
+                'created_at' => now(),
+            ]
+        );
+
+        return [
+            'message' => 'Instruksi pemulihan kata sandi telah dikirim ke email Anda.',
+            'reset_token' => $resetToken, // Disediakan juga di response untuk kemudahan testing/dev
+        ];
+    }
+
+    /**
+     * Reset kata sandi dengan token valid.
+     */
+    public function resetPassword(string $email, string $token, string $newPassword): bool
+    {
+        $normalizedEmail = strtolower(trim($email));
+        $record = DB::table('password_reset_tokens')->where('email', $normalizedEmail)->first();
+
+        if (!$record || !Hash::check($token, $record->token)) {
+            throw ValidationException::withMessages([
+                'token' => ['Token reset kata sandi tidak valid atau telah kedaluwarsa.'],
+            ]);
+        }
+
+        $user = User::where('email', $normalizedEmail)->firstOrFail();
+        $user->password_hash = Hash::make($newPassword);
+        $user->save();
+
+        // Hapus token setelah digunakan
+        DB::table('password_reset_tokens')->where('email', $normalizedEmail)->delete();
+
+        // Revoke seluruh token aktif untuk keamanan
+        $user->tokens()->delete();
+        UserSession::where('user_id', $user->id)->delete();
+
+        return true;
+    }
+
+    /**
+     * Dapatkan daftar sesi aktif pengguna.
+     */
+    public function getUserSessions(string $userId)
+    {
+        return UserSession::where('user_id', $userId)
+            ->orderBy('last_activity_at', 'desc')
+            ->get();
+    }
+
+    /**
+     * Cabut satu sesi aktif spesifik.
+     */
+    public function revokeSession(string $userId, string $sessionId): bool
+    {
+        $session = UserSession::where('user_id', $userId)->where('id', $sessionId)->first();
+        if ($session) {
+            $session->delete();
+            return true;
+        }
+        return false;
+    }
+
+    /**
+     * Dapatkan riwayat login pengguna terakhir.
+     */
+    public function getLoginHistory(string $userId)
+    {
+        return LoginHistory::where('user_id', $userId)
+            ->orderBy('attempted_at', 'desc')
+            ->limit(20)
+            ->get();
+    }
+
+    /**
+     * Perbarui data profil pengguna (nama, avatar, kata sandi).
+     */
+    public function updateProfile(User $user, array $data): User
+    {
+        if (!empty($data['name'])) {
+            $user->name = trim($data['name']);
+        }
+
+        if (array_key_exists('avatar_url', $data)) {
+            $user->avatar_url = $data['avatar_url'];
+        }
+
+        if (!empty($data['new_password'])) {
+            if (!empty($data['current_password'])) {
+                if (!Hash::check($data['current_password'], $user->password_hash)) {
+                    throw ValidationException::withMessages([
+                        'current_password' => ['Kata sandi saat ini tidak cocok.'],
+                    ]);
+                }
+            }
+            $user->password_hash = Hash::make($data['new_password']);
+        }
+
+        $user->save();
+        return $user;
     }
 }

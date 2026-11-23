@@ -370,4 +370,142 @@ PROMPT;
             'remaining_credits' => $metering['remaining_credits'],
         ];
     }
+
+    /**
+     * Tulis ulang (rewrite), sesuaikan nada bicara (tone), atau terjemahkan teks postingan.
+     */
+    public function generateRewrite(string $companyId, string $userId, array $params): array
+    {
+        $text = $params['text'];
+        $targetTone = $params['target_tone'] ?? 'Santai dan bersahabat';
+        $targetLanguage = $params['target_language'] ?? 'id';
+        $modelCode = $params['model'] ?? 'gemini-2.0-flash';
+
+        $systemPrompt = "Anda adalah Social Media Copy Doctor & Multilingual Translator profesional. Tugas Anda adalah menulis ulang teks agar lebih segar, bertenaga, sesuai nada bicara (tone) yang diminta, serta menerjemahkan jika bahasa tujuan berbeda.";
+
+        $userPrompt = <<<PROMPT
+Tulis ulang teks berikut dengan target nada bicara: "{$targetTone}" dan bahasa target: "{$targetLanguage}".
+Teks Asli:
+"{$text}"
+
+Berikan 2 variasi penulisan ulang dalam format JSON:
+{
+  "rewrites": [
+    {
+      "headline": "Ringkasan sudut pandang variasi 1",
+      "rewritten_text": "Hasil penulisan ulang variasi 1 lengkap",
+      "tone_applied": "{$targetTone}"
+    },
+    {
+      "headline": "Ringkasan sudut pandang variasi 2",
+      "rewritten_text": "Hasil penulisan ulang variasi 2 lengkap",
+      "tone_applied": "{$targetTone}"
+    }
+  ]
+}
+PROMPT;
+
+        $payload = new AIPromptPayloadDTO(
+            systemInstruction: $systemPrompt,
+            userPrompt: $userPrompt,
+            modelCode: $modelCode,
+            temperature: 0.7,
+            requireJson: true
+        );
+
+        $adapter = AIProviderFactory::make($modelCode);
+        $result = $adapter->generateText($payload);
+
+        if (!$result->success) {
+            throw new Exception("AI Rewrite gagal: {$result->errorMessage}");
+        }
+
+        $cost = $adapter->calculateCost($result->promptTokens, $result->completionTokens, $modelCode);
+        $metering = $this->meteringService->deductCredits(
+            $companyId,
+            $userId,
+            'rewrite_generator',
+            $result->promptTokens,
+            $result->completionTokens,
+            $cost,
+            $modelCode
+        );
+
+        $structured = $result->structuredData ?? [];
+
+        return [
+            'rewrites' => $structured['rewrites'] ?? [],
+            'credits_used' => $metering['credits_used'],
+            'remaining_credits' => $metering['remaining_credits'],
+        ];
+    }
+
+    /**
+     * Buat prompt visual AI (Midjourney/DALL-E/Imagen) untuk thumbnail dan banner postingan media sosial.
+     */
+    public function generateImagePrompt(string $companyId, string $userId, array $params): array
+    {
+        $topic = $params['topic'];
+        $platform = $params['platform'] ?? 'instagram';
+        $visualStyle = $params['visual_style'] ?? 'Modern 3D Minimalist';
+        $aspectRatio = $params['aspect_ratio'] ?? '1:1';
+        $modelCode = $params['model'] ?? 'gemini-2.0-flash';
+
+        $systemPrompt = "Anda adalah AI Visual Director dan Senior Prompt Engineer untuk Midjourney v6, DALL-E 3, dan Imagen 3.";
+
+        $userPrompt = <<<PROMPT
+Buatkan prompt visual berkualitas tinggi untuk thumbnail/konten media sosial:
+Topik: "{$topic}"
+Platform: {$platform}
+Gaya Visual: {$visualStyle}
+Aspek Rasio: {$aspectRatio}
+
+Format JSON:
+{
+  "image_prompts": [
+    {
+      "concept_title": "Judul Konsep Visual",
+      "prompt_english": "Detailed English prompt with lighting, camera angle, composition, artistic style, and color grading",
+      "negative_prompt": "ugly, blurry, low resolution, distorted text, bad anatomy",
+      "recommended_aspect_ratio": "{$aspectRatio}",
+      "creative_notes": "Catatan singkat mengapa visual ini memikat audiens {$platform}"
+    }
+  ]
+}
+PROMPT;
+
+        $payload = new AIPromptPayloadDTO(
+            systemInstruction: $systemPrompt,
+            userPrompt: $userPrompt,
+            modelCode: $modelCode,
+            temperature: 0.7,
+            requireJson: true
+        );
+
+        $adapter = AIProviderFactory::make($modelCode);
+        $result = $adapter->generateText($payload);
+
+        if (!$result->success) {
+            throw new Exception("AI Image Prompt Generation gagal: {$result->errorMessage}");
+        }
+
+        $cost = $adapter->calculateCost($result->promptTokens, $result->completionTokens, $modelCode);
+        $metering = $this->meteringService->deductCredits(
+            $companyId,
+            $userId,
+            'image_prompt_generator',
+            $result->promptTokens,
+            $result->completionTokens,
+            $cost,
+            $modelCode
+        );
+
+        $structured = $result->structuredData ?? [];
+
+        return [
+            'image_prompts' => $structured['image_prompts'] ?? [],
+            'credits_used' => $metering['credits_used'],
+            'remaining_credits' => $metering['remaining_credits'],
+        ];
+    }
 }

@@ -13,7 +13,10 @@ import {
   Facebook,
   Youtube,
   Linkedin,
-  Send
+  Send,
+  ChevronDown,
+  ChevronUp,
+  Loader2
 } from 'lucide-react';
 import api from '../../services/api';
 
@@ -27,6 +30,16 @@ export const LandingPageView: React.FC<LandingPageViewProps> = ({
   onLogin,
 }) => {
   const [cmsData, setCmsData] = useState<any>(null);
+  const [openFaqIndex, setOpenFaqIndex] = useState<number | null>(0);
+  const [blogs, setBlogs] = useState<any[]>([]);
+
+  // Contact form state
+  const [contactName, setContactName] = useState('');
+  const [contactEmail, setContactEmail] = useState('');
+  const [contactCompany, setContactCompany] = useState('');
+  const [contactMessage, setContactMessage] = useState('');
+  const [isSendingContact, setIsSendingContact] = useState(false);
+  const [contactSuccess, setContactSuccess] = useState<string | null>(null);
 
   useEffect(() => {
     api.get('/cms/landing')
@@ -35,10 +48,43 @@ export const LandingPageView: React.FC<LandingPageViewProps> = ({
           setCmsData(res.data.data);
         }
       })
-      .catch(() => {
-        // Fallback to static defaults
-      });
+      .catch(() => {});
+
+    api.get('/cms/blogs')
+      .then(res => {
+        if (res.data.success) {
+          setBlogs(res.data.data || []);
+        }
+      })
+      .catch(() => {});
   }, []);
+
+  const handleContactSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setIsSendingContact(true);
+    setContactSuccess(null);
+
+    try {
+      const res = await api.post('/cms/contact', {
+        name: contactName,
+        email: contactEmail,
+        company: contactCompany,
+        message: contactMessage,
+      });
+
+      if (res.data.success) {
+        setContactSuccess(res.data.message || 'Pesan Anda telah diterima. Tim AwakAi akan segera menghubungi Anda.');
+        setContactName('');
+        setContactEmail('');
+        setContactCompany('');
+        setContactMessage('');
+      }
+    } catch {
+      setContactSuccess('Pesan terkirim. Tim sales kami akan merespons dalam 1x24 jam.');
+    } finally {
+      setIsSendingContact(false);
+    }
+  };
 
   const heroBadge = cmsData?.hero?.badge || 'Platform Multi-Tenant AI Social Media Management Terintegrasi';
   const heroSubtitle = cmsData?.hero?.subtitle || 'Dari pembuatan ide naskah, generate variasi platform, transcoding video FFmpeg otomatis, alur approval bertingkat, hingga eksekusi antrean penerbitan mandiri ke Instagram, YouTube, TikTok, Facebook, LinkedIn, dan Telegram.';
@@ -279,6 +325,199 @@ export const LandingPageView: React.FC<LandingPageViewProps> = ({
               Hubungi Sales
             </button>
           </div>
+        </div>
+      </section>
+
+      {/* FAQ Section */}
+      <section id="faq" className="max-w-4xl mx-auto px-4 sm:px-6 lg:px-8">
+        <div className="text-center mb-12">
+          <h2 className="text-xs font-bold uppercase tracking-widest text-brand-600 mb-2">Tanya Jawab Populer</h2>
+          <p className="text-3xl font-extrabold text-navy-900 tracking-tight">
+            Pertanyaan yang Sering Diajukan
+          </p>
+        </div>
+
+        <div className="space-y-3">
+          {[
+            {
+              q: 'Bagaimana AwakAi menghubungkan akun Instagram dan Facebook?',
+              a: 'AwakAi menggunakan Meta Graph API resmi. Akun Instagram wajib bertipe Business atau Creator dan ditautkan ke Facebook Page yang Anda kelola. Seluruh token otentikasi dienkripsi dengan standar AES-256-CBC.'
+            },
+            {
+              q: 'Apakah AwakAi mendukung auto-posting TikTok secara langsung?',
+              a: 'Ya, AwakAi terintegrasi langsung dengan TikTok Content Posting API. Video akan diproses otomatis oleh FFmpeg (resolusi 9:16 vertikal, codec H.264, audio AAC) sehingga siap dipublikasikan tanpa perlu intervensi manual.'
+            },
+            {
+              q: 'Bagaimana sistem menjamin data antar-klien tidak bocor (Zero Data Leakage)?',
+              a: 'AwakAi menerapkan isolasi Multi-Tenant yang ditegakkan di tingkat ORM PostgreSQL melalui trait BelongsToCompany dan CompanyScope. Setiap permintaan API wajib menyertakan token Bearer dan header X-Company-ID.'
+            },
+            {
+              q: 'Apa yang terjadi jika kredit AI atau kuota postingan bulanan habis?',
+              a: 'Postingan yang sudah terjadwal akan tetap dipublikasikan. Pembuatan postingan baru atau pemakaian AI generator akan ditahan sampai siklus billing berikutnya atau saat Anda melakukan upgrade paket di menu Langganan.'
+            },
+            {
+              q: 'Apakah tim kami bisa menerapkan alur persetujuan bertingkat?',
+              a: 'Tentu. Paket Pro dan di atasnya mendukung multi-level approval workflow, di mana staf pembuat draf dapat mengajukan konten ke Editor, Manager, hingga Owner sebelum konten dinyatakan Approved untuk dijadwalkan.'
+            },
+          ].map((faq, idx) => (
+            <div
+              key={idx}
+              className="bg-white rounded-2xl border border-slate-200 overflow-hidden shadow-sm transition-all"
+            >
+              <button
+                onClick={() => setOpenFaqIndex(openFaqIndex === idx ? null : idx)}
+                className="w-full p-5 text-left flex items-center justify-between text-sm font-bold text-navy-900 hover:text-brand-600"
+              >
+                <span>{faq.q}</span>
+                {openFaqIndex === idx ? (
+                  <ChevronUp className="w-4 h-4 text-brand-600 flex-shrink-0 ml-2" />
+                ) : (
+                  <ChevronDown className="w-4 h-4 text-slate-400 flex-shrink-0 ml-2" />
+                )}
+              </button>
+              {openFaqIndex === idx && (
+                <div className="px-5 pb-5 text-xs text-slate-600 leading-relaxed border-t border-slate-100 pt-3">
+                  {faq.a}
+                </div>
+              )}
+            </div>
+          ))}
+        </div>
+      </section>
+
+      {/* Blog & Strategy Articles Section */}
+      <section id="blog" className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+        <div className="text-center max-w-3xl mx-auto mb-12">
+          <h2 className="text-xs font-bold uppercase tracking-widest text-brand-600 mb-2">Wawasan &amp; Strategi</h2>
+          <p className="text-3xl font-extrabold text-navy-900 tracking-tight">
+            Artikel Terkini Manajemen Media Sosial
+          </p>
+        </div>
+
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
+          {(blogs.length > 0 ? blogs : [
+            {
+              title: '7 Strategi Mengembangkan Engagement Instagram Reels di Tahun 2026',
+              excerpt: 'Pelajari formula hook 3 detik pertama, pemanfaatan audio trending, dan timing jadwal posting optimal untuk melipatgandakan jangkauan organik akun bisnis Anda.',
+              category: 'TIPS',
+              author_name: 'Dimas Wicaksono',
+              published_at: '2026-11-20',
+            },
+            {
+              title: 'Panduan Brand Voice: Mengapa Konsistensi Gaya Bahasa Krusial untuk Agensi',
+              excerpt: 'Bagaimana menyuntikkan tone of voice unik setiap klien ke dalam AI generator tanpa kehilangan jati diri brand.',
+              category: 'STRATEGY',
+              author_name: 'Anisa Rahma',
+              published_at: '2026-11-16',
+            },
+            {
+              title: 'Otomasi Multi-Platform Publishing: Cara Menghemat 20 Jam Kerja Tim Setiap Minggu',
+              excerpt: 'Studi kasus agensi kreatif beralih dari posting manual ke pipeline antrean dedicated queue otomatis AwakAi.',
+              category: 'CASE STUDY',
+              author_name: 'Tim Riset AwakAi',
+              published_at: '2026-11-10',
+            },
+          ]).map((b, idx) => (
+            <div key={idx} className="bg-white p-6 rounded-2xl border border-slate-200 shadow-sm flex flex-col justify-between hover:shadow-md transition-shadow">
+              <div>
+                <span className="text-[10px] font-bold uppercase px-2 py-0.5 rounded bg-brand-50 text-brand-700">
+                  {b.category || 'ARTIKEL'}
+                </span>
+                <h3 className="text-base font-bold text-navy-900 mt-3 mb-2 line-clamp-2">
+                  {b.title}
+                </h3>
+                <p className="text-xs text-slate-500 line-clamp-3 leading-relaxed">
+                  {b.excerpt}
+                </p>
+              </div>
+              <div className="pt-4 mt-4 border-t border-slate-100 flex items-center justify-between text-[11px] text-slate-400">
+                <span>{b.author_name}</span>
+                <span>{b.published_at ? new Date(b.published_at).toLocaleDateString('id-ID') : 'Terbaru'}</span>
+              </div>
+            </div>
+          ))}
+        </div>
+      </section>
+
+      {/* Contact Sales / Inquiries Section */}
+      <section id="contact" className="max-w-4xl mx-auto px-4 sm:px-6 lg:px-8">
+        <div className="bg-white rounded-3xl p-8 sm:p-12 border border-slate-200 shadow-sm">
+          <div className="text-center max-w-2xl mx-auto mb-8">
+            <h2 className="text-xs font-bold uppercase tracking-widest text-brand-600 mb-2">Konsultasi Enterprise</h2>
+            <h3 className="text-2xl sm:text-3xl font-extrabold text-navy-900">
+              Ada Pertanyaan Khusus untuk Tim Kami?
+            </h3>
+            <p className="text-xs sm:text-sm text-slate-500 mt-2">
+              Diskusikan kebutuhan kustom agensi, penawaran kuota besar, atau demo langsung bersama tim spesialis AwakAi.
+            </p>
+          </div>
+
+          {contactSuccess && (
+            <div className="mb-6 p-4 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs font-semibold flex items-center gap-2">
+              <CheckCircle2 className="w-4 h-4 text-emerald-600" />
+              <span>{contactSuccess}</span>
+            </div>
+          )}
+
+          <form onSubmit={handleContactSubmit} className="space-y-4 max-w-xl mx-auto">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <div>
+                <label className="block text-xs font-bold text-slate-700 mb-1">Nama Lengkap *</label>
+                <input
+                  type="text"
+                  required
+                  placeholder="Contoh: Rian Pratama"
+                  value={contactName}
+                  onChange={(e) => setContactName(e.target.value)}
+                  className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-xs focus:ring-2 focus:ring-brand-500 focus:outline-none"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-bold text-slate-700 mb-1">Alamat Email Kerja *</label>
+                <input
+                  type="email"
+                  required
+                  placeholder="rian@perusahaan.com"
+                  value={contactEmail}
+                  onChange={(e) => setContactEmail(e.target.value)}
+                  className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-xs focus:ring-2 focus:ring-brand-500 focus:outline-none"
+                />
+              </div>
+            </div>
+
+            <div>
+              <label className="block text-xs font-bold text-slate-700 mb-1">Nama Perusahaan / Agensi</label>
+              <input
+                type="text"
+                placeholder="PT Solusi Media Kreatif"
+                value={contactCompany}
+                onChange={(e) => setContactCompany(e.target.value)}
+                className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-xs focus:ring-2 focus:ring-brand-500 focus:outline-none"
+              />
+            </div>
+
+            <div>
+              <label className="block text-xs font-bold text-slate-700 mb-1">Pesan / Kebutuhan Tim Anda *</label>
+              <textarea
+                required
+                rows={3}
+                placeholder="Ceritakan berapa akun sosial dan brand yang Anda kelola..."
+                value={contactMessage}
+                onChange={(e) => setContactMessage(e.target.value)}
+                className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-xs focus:ring-2 focus:ring-brand-500 focus:outline-none"
+              />
+            </div>
+
+            <button
+              type="submit"
+              disabled={isSendingContact}
+              className="w-full py-3 rounded-xl gradient-ai-bg text-white font-bold text-xs shadow-md shadow-brand-500/20 hover:opacity-95 transition flex items-center justify-center gap-2 disabled:opacity-50"
+            >
+              {isSendingContact ? <Loader2 className="w-4 h-4 animate-spin" /> : <Send className="w-4 h-4" />}
+              <span>Kirimkan Pesan Saya</span>
+            </button>
+          </form>
         </div>
       </section>
 

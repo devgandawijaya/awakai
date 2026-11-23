@@ -91,4 +91,38 @@ class TenantTicketController
 
         return ApiResponse::created($reply, 'Pesan balasan Anda berhasil dikirimkan.');
     }
+
+    /**
+     * Dapatkan daftar artikel pusat bantuan dan panduan integrasi.
+     */
+    public function knowledgeArticles(Request $request): JsonResponse
+    {
+        $query = \App\Modules\Support\Models\KnowledgeArticle::where('is_published', true);
+
+        if ($request->has('category') && $request->input('category') !== 'all') {
+            $query->where('category', $request->input('category'));
+        }
+
+        $articles = $query->orderBy('display_order', 'asc')
+            ->orderBy('created_at', 'desc')
+            ->get();
+
+        return ApiResponse::success($articles, 'Daftar artikel pusat bantuan berhasil dimuat.');
+    }
+
+    /**
+     * Dapatkan detail satu artikel pengetahuan berdasarkan slug.
+     */
+    public function showArticle(string $slug): JsonResponse
+    {
+        $article = \App\Modules\Support\Models\KnowledgeArticle::where('slug', $slug)
+            ->where('is_published', true)
+            ->first();
+
+        if (!$article) {
+            return ApiResponse::notFound('Artikel tidak ditemukan.');
+        }
+
+        return ApiResponse::success($article, 'Detail artikel berhasil dimuat.');
+    }
 }

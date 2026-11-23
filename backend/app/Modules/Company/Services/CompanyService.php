@@ -46,4 +46,29 @@ class CompanyService
         $company->update($data);
         return $company;
     }
+
+    /**
+     * Ambil riwayat audit log aktivitas perusahaan.
+     */
+    public function getCompanyAuditLogs(string $companyId, int $limit = 50)
+    {
+        return DB::table('audit_logs')
+            ->leftJoin('users', 'audit_logs.user_id', '=', 'users.id')
+            ->where('audit_logs.company_id', $companyId)
+            ->select([
+                'audit_logs.id',
+                'audit_logs.action',
+                'audit_logs.entity_type',
+                'audit_logs.entity_id',
+                'audit_logs.old_values',
+                'audit_logs.new_values',
+                'audit_logs.ip_address',
+                'audit_logs.created_at',
+                'users.name as user_name',
+                'users.email as user_email',
+            ])
+            ->orderBy('audit_logs.created_at', 'desc')
+            ->limit($limit)
+            ->get();
+    }
 }
