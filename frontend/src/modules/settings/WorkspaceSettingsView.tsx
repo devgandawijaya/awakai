@@ -10,7 +10,8 @@ import {
   CheckCircle2,
   AlertCircle,
   Trash2,
-  RefreshCw
+  RefreshCw,
+  Key
 } from 'lucide-react';
 import api from '../../services/api';
 import { useAuthStore } from '../../stores/authStore';
@@ -20,10 +21,21 @@ export const WorkspaceSettingsView: React.FC = () => {
   const { user, setUser } = useAuthStore();
   const { activeCompany, setActiveCompany } = useWorkspaceStore();
 
-  const [activeTab, setActiveTab] = useState<'company' | 'security' | 'sessions' | 'history' | 'audit'>('company');
+  const [activeTab, setActiveTab] = useState<'company' | 'security' | 'sessions' | 'history' | 'audit' | 'ai_byok'>('company');
   const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
   const [feedback, setFeedback] = useState<{ type: 'success' | 'error'; message: string } | null>(null);
+
+  // Custom AI (BYOK) form state
+  const [customAiEnabled, setCustomAiEnabled] = useState(false);
+  const [geminiKey, setGeminiKey] = useState('');
+  const [openaiKey, setOpenaiKey] = useState('');
+  const [hasGeminiKey, setHasGeminiKey] = useState(false);
+  const [hasOpenaiKey, setHasOpenaiKey] = useState(false);
+  const [geminiKeyMasked, setGeminiKeyMasked] = useState('');
+  const [openaiKeyMasked, setOpenaiKeyMasked] = useState('');
+  const [loadingAiSettings, setLoadingAiSettings] = useState(false);
+  const [savingAiSettings, setSavingAiSettings] = useState(false);
 
   // Company profile form
   const [companyName, setCompanyName] = useState(activeCompany?.name || '');
@@ -52,7 +64,52 @@ export const WorkspaceSettingsView: React.FC = () => {
     if (activeTab === 'sessions') fetchSessions();
     if (activeTab === 'history') fetchLoginHistory();
     if (activeTab === 'audit') fetchAuditLogs();
+    if (activeTab === 'ai_byok') fetchAiSettings();
   }, [activeTab, activeCompany?.id]);
+
+  const fetchAiSettings = async () => {
+    setLoadingAiSettings(true);
+    try {
+      const res = await api.get('/company/ai-settings');
+      if (res.data.success) {
+        const d = res.data.data;
+        setCustomAiEnabled(!!d.custom_ai_enabled);
+        setHasGeminiKey(!!d.has_gemini_key);
+        setHasOpenaiKey(!!d.has_openai_key);
+        setGeminiKeyMasked(d.gemini_key_masked || '');
+        setOpenaiKeyMasked(d.openai_key_masked || '');
+      }
+    } catch (err: any) {
+      console.error('Failed to fetch AI settings', err);
+    } finally {
+      setLoadingAiSettings(false);
+    }
+  };
+
+  const handleSaveAiSettings = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setSavingAiSettings(true);
+    setFeedback(null);
+    try {
+      const payload: any = {
+        custom_ai_enabled: customAiEnabled,
+      };
+      if (geminiKey) payload.gemini_key = geminiKey;
+      if (openaiKey) payload.openai_key = openaiKey;
+
+      const res = await api.put('/company/ai-settings', payload);
+      if (res.data.success) {
+        setFeedback({ type: 'success', message: 'Konfigurasi Custom AI Key (BYOK) berhasil disimpan!' });
+        setGeminiKey('');
+        setOpenaiKey('');
+        fetchAiSettings();
+      }
+    } catch (err: any) {
+      setFeedback({ type: 'error', message: err.response?.data?.message || 'Gagal menyimpan konfigurasi AI Key.' });
+    } finally {
+      setSavingAiSettings(false);
+    }
+  };
 
   const fetchCompanyData = async () => {
     try {
@@ -265,6 +322,16 @@ export const WorkspaceSettingsView: React.FC = () => {
         >
           <FileText className="w-4 h-4" />
           <span>Audit Log Aktivitas</span>
+        </button>
+
+        <button
+          onClick={() => { setActiveTab('ai_byok'); setFeedback(null); }}
+          className={`flex items-center space-x-2 px-4 py-2.5 rounded-xl transition-colors whitespace-nowrap ${
+            activeTab === 'ai_byok' ? 'bg-white text-brand-700 shadow-sm border border-slate-200' : 'text-slate-600 hover:text-navy-900'
+          }`}
+        >
+          <Key className="w-4 h-4" />
+          <span>Custom AI Key (BYOK)</span>
         </button>
       </div>
 
@@ -625,6 +692,127 @@ export const WorkspaceSettingsView: React.FC = () => {
                 </tbody>
               </table>
             </div>
+          )}
+        </div>
+      )}
+
+      {/* Tab 6: Custom AI Key (BYOK) */}
+      {activeTab === 'ai_byok' && (
+        <div className="bg-white rounded-2xl p-6 sm:p-8 border border-slate-200 shadow-sm max-w-3xl space-y-6">
+          <div className="flex items-start justify-between gap-4 pb-5 border-b border-slate-100">
+            <div>
+              <div className="flex items-center space-x-2">
+                <div className="w-8 h-8 rounded-xl bg-purple-50 text-purple-600 flex items-center justify-center font-bold">
+                  <Key className="w-4 h-4" />
+                </div>
+                <h3 className="text-base font-bold text-navy-900">Custom AI Key (Bring Your Own Key)</h3>
+              </div>
+              <p className="text-xs text-slate-500 mt-1 max-w-xl">
+                Gunakan API Key Google Gemini atau OpenAI milik perusahaan Anda sendiri. Ketika aktif, seluruh pembuatan konten AI di workspace ini akan menggunakan kuota API Anda sendiri dan <span className="font-bold text-emerald-600">bebas pemotongan kredit platform (0 Kredit)</span>.
+              </p>
+            </div>
+            <span className="shrink-0 px-2.5 py-1 rounded-full text-[10px] font-bold bg-purple-50 text-purple-700 border border-purple-200">
+              Multi-Tenant Isolated
+            </span>
+          </div>
+
+          {loadingAiSettings ? (
+            <div className="py-12 text-center text-xs text-slate-400 flex flex-col items-center justify-center gap-2">
+              <Loader2 className="w-5 h-5 animate-spin text-brand-600" />
+              <span>Memuat konfigurasi AI workspace...</span>
+            </div>
+          ) : (
+            <form onSubmit={handleSaveAiSettings} className="space-y-6">
+              {/* Toggle BYOK */}
+              <div className="p-4 rounded-xl border border-slate-200 bg-slate-50/50 flex items-center justify-between">
+                <div>
+                  <h4 className="text-xs font-bold text-navy-900">Aktifkan Kunci AI Mandiri (BYOK)</h4>
+                  <p className="text-[11px] text-slate-500 mt-0.5">
+                    Jika diaktifkan, permintaan AI memprioritaskan API key perusahaan Anda dan tidak mengurangi saldo kredit workspace.
+                  </p>
+                </div>
+                <label className="relative inline-flex items-center cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={customAiEnabled}
+                    onChange={(e) => setCustomAiEnabled(e.target.checked)}
+                    className="sr-only peer"
+                  />
+                  <div className="w-11 h-6 bg-slate-200 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-slate-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-brand-600"></div>
+                </label>
+              </div>
+
+              {/* Gemini Key Input */}
+              <div className="space-y-2">
+                <div className="flex items-center justify-between">
+                  <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider">
+                    Google Gemini API Key
+                  </label>
+                  {hasGeminiKey ? (
+                    <span className="text-[10px] font-semibold text-emerald-600 bg-emerald-50 px-2 py-0.5 rounded-full border border-emerald-200 flex items-center gap-1">
+                      <CheckCircle2 className="w-3 h-3" /> Tersimpan: {geminiKeyMasked}
+                    </span>
+                  ) : (
+                    <span className="text-[10px] text-slate-400">Belum dikonfigurasi</span>
+                  )}
+                </div>
+                <input
+                  type="password"
+                  value={geminiKey}
+                  onChange={(e) => setGeminiKey(e.target.value)}
+                  placeholder={hasGeminiKey ? 'Masukkan kunci baru untuk mengganti' : 'AIzaSy...'}
+                  className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-xs font-mono focus:ring-2 focus:ring-brand-500 focus:outline-none"
+                />
+                <p className="text-[11px] text-slate-400">
+                  Digunakan untuk model Gemini 2.0 Flash / 1.5 Pro dan Multimodal Audio/Video. Dapatkan API Key gratis di Google AI Studio (<a href="https://aistudio.google.com" target="_blank" rel="noreferrer" className="text-brand-600 underline">aistudio.google.com</a>).
+                </p>
+              </div>
+
+              {/* OpenAI Key Input */}
+              <div className="space-y-2">
+                <div className="flex items-center justify-between">
+                  <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider">
+                    OpenAI API Key
+                  </label>
+                  {hasOpenaiKey ? (
+                    <span className="text-[10px] font-semibold text-emerald-600 bg-emerald-50 px-2 py-0.5 rounded-full border border-emerald-200 flex items-center gap-1">
+                      <CheckCircle2 className="w-3 h-3" /> Tersimpan: {openaiKeyMasked}
+                    </span>
+                  ) : (
+                    <span className="text-[10px] text-slate-400">Belum dikonfigurasi</span>
+                  )}
+                </div>
+                <input
+                  type="password"
+                  value={openaiKey}
+                  onChange={(e) => setOpenaiKey(e.target.value)}
+                  placeholder={hasOpenaiKey ? 'Masukkan kunci baru untuk mengganti' : 'sk-proj-...'}
+                  className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-xs font-mono focus:ring-2 focus:ring-brand-500 focus:outline-none"
+                />
+                <p className="text-[11px] text-slate-400">
+                  Digunakan untuk model GPT-4o dan GPT-4o-mini. Dapatkan API Key di OpenAI Platform (<a href="https://platform.openai.com" target="_blank" rel="noreferrer" className="text-brand-600 underline">platform.openai.com</a>).
+                </p>
+              </div>
+
+              {/* Security info banner */}
+              <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200 text-[11px] text-slate-500 flex items-start space-x-2.5">
+                <Shield className="w-4 h-4 text-brand-600 shrink-0 mt-0.5" />
+                <span>
+                  <strong>Keamanan Data Tingkat Perusahaan:</strong> Seluruh API Key dienkripsi menggunakan standar AES-256-CBC sebelum disimpan ke database. Kunci Anda tidak akan pernah terekspos di log jaringan atau antarmuka publik.
+                </span>
+              </div>
+
+              <div className="pt-2 flex justify-end">
+                <button
+                  type="submit"
+                  disabled={savingAiSettings}
+                  className="px-6 py-2.5 rounded-xl gradient-ai-bg text-white text-xs font-bold shadow-md shadow-brand-500/20 hover:opacity-95 flex items-center space-x-1.5 disabled:opacity-50"
+                >
+                  {savingAiSettings ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Save className="w-3.5 h-3.5" />}
+                  <span>Simpan Kunci AI Workspace</span>
+                </button>
+              </div>
+            </form>
           )}
         </div>
       )}

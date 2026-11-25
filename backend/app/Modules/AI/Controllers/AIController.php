@@ -182,4 +182,59 @@ class AIController extends Controller
             return ApiResponse::error($e->getMessage(), null, 400);
         }
     }
+
+    /**
+     * Generate structured content from web URL.
+     * POST /api/v1/ai/generate/from-url
+     */
+    public function generateFromUrl(Request $request): JsonResponse
+    {
+        $request->validate([
+            'brand_id' => ['required', 'uuid'],
+            'url' => ['required', 'url'],
+            'model' => ['nullable', 'string', 'max:64'],
+            'language' => ['nullable', 'string', 'max:10'],
+        ]);
+
+        $companyId = app('current_company_id');
+        $userId = auth()->id();
+
+        try {
+            $result = $this->aiService->generateFromUrl($companyId, $userId, $request->only([
+                'brand_id', 'url', 'model', 'language'
+            ]));
+            return ApiResponse::success($result, 'Konten berhasil digenerate dari tautan URL.');
+        } catch (Exception $e) {
+            return ApiResponse::error($e->getMessage(), null, 400);
+        }
+    }
+
+    /**
+     * Generate structured content from uploaded local video.
+     * POST /api/v1/ai/generate/from-video
+     */
+    public function generateFromVideo(Request $request): JsonResponse
+    {
+        $request->validate([
+            'brand_id' => ['required', 'uuid'],
+            'video' => ['required', 'file', 'mimes:mp4,mov,webm,avi,mkv', 'max:102400'], // max 100MB
+            'model' => ['nullable', 'string', 'max:64'],
+            'language' => ['nullable', 'string', 'max:10'],
+        ]);
+
+        $companyId = app('current_company_id');
+        $userId = auth()->id();
+
+        try {
+            $result = $this->aiService->generateFromVideo(
+                $companyId,
+                $userId,
+                $request->only(['brand_id', 'model', 'language']),
+                $request->file('video')
+            );
+            return ApiResponse::success($result, 'Konten video berhasil dianalisis dan diracik.');
+        } catch (Exception $e) {
+            return ApiResponse::error($e->getMessage(), null, 400);
+        }
+    }
 }

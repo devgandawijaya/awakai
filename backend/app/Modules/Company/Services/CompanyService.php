@@ -53,13 +53,13 @@ class CompanyService
     public function getCompanyAuditLogs(string $companyId, int $limit = 50)
     {
         return DB::table('audit_logs')
-            ->leftJoin('users', 'audit_logs.user_id', '=', 'users.id')
+            ->leftJoin('users', 'audit_logs.actor_user_id', '=', 'users.id')
             ->where('audit_logs.company_id', $companyId)
             ->select([
                 'audit_logs.id',
                 'audit_logs.action',
-                'audit_logs.entity_type',
-                'audit_logs.entity_id',
+                'audit_logs.target_entity as entity_type',
+                'audit_logs.target_id as entity_id',
                 'audit_logs.old_values',
                 'audit_logs.new_values',
                 'audit_logs.ip_address',

@@ -80,6 +80,8 @@ Route::prefix('v1')->group(function () {
                 Route::get('/profile', [CompanyController::class, 'profile']);
                 Route::put('/profile', [CompanyController::class, 'update']);
                 Route::get('/audit-logs', [CompanyController::class, 'auditLogs']);
+                Route::get('/ai-settings', [AuthController::class, 'getAiSettings']);
+                Route::put('/ai-settings', [AuthController::class, 'updateAiSettings']);
             });
 
             // Team & Member Management (RBAC)
@@ -159,6 +161,8 @@ Route::prefix('v1')->group(function () {
                 Route::post('/generate/repurpose', [AIController::class, 'repurpose']);
                 Route::post('/generate/rewrite', [AIController::class, 'generateRewrite']);
                 Route::post('/generate/image-prompt', [AIController::class, 'generateImagePrompt']);
+                Route::post('/generate/from-url', [AIController::class, 'generateFromUrl']);
+                Route::post('/generate/from-video', [AIController::class, 'generateFromVideo']);
                 Route::get('/models', [AIController::class, 'models']);
                 Route::get('/credits', [AIController::class, 'credits']);
             });
@@ -219,6 +223,7 @@ Route::prefix('v1')->group(function () {
             Route::put('/companies/{id}/quota', [AdminController::class, 'overrideCompanyQuota']);
             Route::get('/system/health', [AdminController::class, 'systemHealth']);
             Route::put('/oauth-credentials/{platform}', [AdminController::class, 'updateMasterCredentials']);
+            Route::get('/ai-providers', [AdminController::class, 'aiProviders']);
             Route::put('/ai-providers/{provider}', [AdminController::class, 'updateAiProvider']);
             Route::get('/feature-flags', [AdminController::class, 'featureFlags']);
             Route::put('/feature-flags/{name}', [AdminController::class, 'toggleFeatureFlag']);

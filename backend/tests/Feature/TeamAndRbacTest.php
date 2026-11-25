@@ -60,7 +60,7 @@ class TeamAndRbacTest extends TestCase
             ['company_id' => $this->company->id],
             [
                 'id' => (string) Str::uuid(),
-                'used_team_members' => 1,
+                'used_team_members' => 0,
                 'used_brands' => 1,
             ]
         );

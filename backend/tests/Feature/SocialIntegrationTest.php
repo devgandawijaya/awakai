@@ -2,7 +2,7 @@
 
 namespace Tests\Feature;
 
-use App\Modules\Auth\Models\Company;
+use App\Modules\Company\Models\Company;
 use App\Modules\Auth\Models\User;
 use App\Modules\Brand\Models\Brand;
 use App\Modules\Publishing\DTOs\PublishPayloadDTO;

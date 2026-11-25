@@ -65,17 +65,13 @@ class NotificationDispatcherService
         string $message,
         ?array $actionData = null
     ): void {
-        $companyUsers = CompanyUser::where('company_id', $companyId)
-            ->whereHas('role', function ($q) use ($roles) {
-                $q->whereIn('name', $roles);
-            })
-            ->with('user')
-            ->get();
+        $users = User::whereHas('roles', function ($q) use ($companyId, $roles) {
+            $q->where('user_roles.company_id', $companyId)
+              ->whereIn('roles.name', $roles);
+        })->get();
 
-        foreach ($companyUsers as $cu) {
-            if ($cu->user) {
-                $this->notifyUser($cu->user, $companyId, $type, $title, $message, $actionData);
-            }
+        foreach ($users as $u) {
+            $this->notifyUser($u, $companyId, $type, $title, $message, $actionData);
         }
     }
 

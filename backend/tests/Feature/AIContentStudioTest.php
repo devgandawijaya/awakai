@@ -7,7 +7,7 @@ use App\Modules\AI\DTOs\AIPromptPayloadDTO;
 use App\Modules\AI\Models\AiCredit;
 use App\Modules\AI\Models\AiModel;
 use App\Modules\AI\Models\AiProvider;
-use App\Modules\Auth\Models\Company;
+use App\Modules\Company\Models\Company;
 use App\Modules\Auth\Models\User;
 use App\Modules\Brand\Models\Brand;
 use App\Modules\Brand\Models\BrandGuideline;
@@ -101,6 +101,7 @@ class AIContentStudioTest extends TestCase
             'language' => 'id',
         ]);
 
+
         $response->assertStatus(200);
         $response->assertJsonStructure([
             'success',
@@ -159,6 +160,7 @@ class AIContentStudioTest extends TestCase
             'platform' => 'instagram',
         ]);
 
+
         $response->assertStatus(200);
         $response->assertJsonPath('data.all_hashtags.0', '#SocialMediaAI');
     }
@@ -203,6 +205,7 @@ class AIContentStudioTest extends TestCase
             'target_duration_seconds' => 30,
             'platform' => 'tiktok',
         ]);
+
 
         $response->assertStatus(200);
         $response->assertJsonPath('data.script.scenes.0.text_on_screen', 'KESALAHAN FATAL!');

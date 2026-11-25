@@ -199,6 +199,37 @@ class SuperAdminService
     }
 
     /**
+     * Mengambil daftar seluruh master AI Provider beserta model dan status key-nya.
+     */
+    public function getAiProviders(): array
+    {
+        $providers = AIProvider::with('models')->get();
+
+        return $providers->map(function ($p) {
+            $key = $p->getApiKey() ?: (strtolower($p->name) === 'openai' ? env('OPENAI_API_KEY') : env('GEMINI_API_KEY'));
+            $hasKey = !empty($key) && !str_contains($key, 'mock') && !str_contains($key, 'demo');
+            $maskedKey = $hasKey ? substr($key, 0, 7) . '...' . substr($key, -4) : null;
+
+            return [
+                'id' => $p->id,
+                'name' => $p->name,
+                'display_name' => strtolower($p->name) === 'openai' ? 'OpenAI GPT-4o' : 'Google Gemini AI',
+                'api_base_url' => $p->api_base_url,
+                'is_active' => (bool) $p->is_active,
+                'has_api_key' => $hasKey,
+                'api_key_masked' => $maskedKey,
+                'models' => $p->models->map(fn($m) => [
+                    'id' => $m->id,
+                    'model_code' => $m->model_code,
+                    'display_name' => $m->display_name,
+                    'token_credit_ratio' => $m->token_credit_ratio,
+                    'is_active' => (bool) $m->is_active,
+                ]),
+            ];
+        })->toArray();
+    }
+
+    /**
      * Memperbarui konfigurasi master AI Provider & Model.
      */
     public function updateAiProvider(string $providerName, array $data): AIProvider
@@ -209,6 +240,11 @@ class SuperAdminService
             'api_base_url' => $data['api_base_url'] ?? null,
             'is_active' => isset($data['is_active']) ? (bool) $data['is_active'] : null,
         ], fn($v) => !is_null($v)));
+
+        if (!empty($data['api_key'])) {
+            $provider->setApiKey($data['api_key']);
+            $provider->save();
+        }
 
         if (!empty($data['models']) && is_array($data['models'])) {
             foreach ($data['models'] as $m) {
@@ -223,6 +259,6 @@ class SuperAdminService
             }
         }
 
-        return $provider;
+        return $provider->load('models');
     }
 }

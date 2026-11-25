@@ -11,7 +11,13 @@ import {
   FileText,
   Share2,
   Wand2,
-  Image as ImageIcon
+  Image as ImageIcon,
+  Globe,
+  UploadCloud,
+  Link as LinkIcon,
+  Clock,
+  Flame,
+  FileVideo
 } from 'lucide-react';
 import api from '../../services/api';
 
@@ -29,7 +35,7 @@ interface AIModel {
 }
 
 export const AIContentStudioView: React.FC = () => {
-  const [activeTab, setActiveTab] = useState<'caption' | 'hashtags' | 'ideas' | 'script' | 'repurpose' | 'rewrite' | 'image_prompt'>('caption');
+  const [activeTab, setActiveTab] = useState<'caption' | 'hashtags' | 'ideas' | 'script' | 'repurpose' | 'rewrite' | 'image_prompt' | 'url_video'>('url_video');
   const [brands, setBrands] = useState<Brand[]>([]);
   const [selectedBrandId, setSelectedBrandId] = useState<string>('');
   const [models, setModels] = useState<AIModel[]>([]);
@@ -38,6 +44,12 @@ export const AIContentStudioView: React.FC = () => {
   const [isGenerating, setIsGenerating] = useState<boolean>(false);
   const [copiedIndex, setCopiedIndex] = useState<number | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+
+  // URL & Video Auto Generator form state
+  const [sourceMode, setSourceMode] = useState<'url' | 'video'>('url');
+  const [sourceUrl, setSourceUrl] = useState('');
+  const [videoFile, setVideoFile] = useState<File | null>(null);
+  const [autoGenResult, setAutoGenResult] = useState<any>(null);
 
   // Caption Generator form state
   const [captionTopic, setCaptionTopic] = useState('');
@@ -299,6 +311,67 @@ export const AIContentStudioView: React.FC = () => {
     }
   };
 
+  const handleGenerateFromUrl = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!selectedBrandId || !sourceUrl) return;
+
+    setIsGenerating(true);
+    setErrorMsg(null);
+    setAutoGenResult(null);
+
+    try {
+      const res = await api.post('/ai/generate/from-url', {
+        brand_id: selectedBrandId,
+        url: sourceUrl,
+        model: selectedModel,
+      });
+
+      if (res.data.success) {
+        setAutoGenResult(res.data.data);
+        if (res.data.data.remaining_credits !== undefined) {
+          setCreditBalance(res.data.data.remaining_credits);
+        }
+      }
+    } catch (err: any) {
+      setErrorMsg(err.response?.data?.message || 'Gagal menghasilkan konten dari tautan URL.');
+    } finally {
+      setIsGenerating(false);
+    }
+  };
+
+  const handleGenerateFromVideo = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!selectedBrandId || !videoFile) return;
+
+    setIsGenerating(true);
+    setErrorMsg(null);
+    setAutoGenResult(null);
+
+    try {
+      const formData = new FormData();
+      formData.append('brand_id', selectedBrandId);
+      formData.append('video', videoFile);
+      formData.append('model', selectedModel);
+
+      const res = await api.post('/ai/generate/from-video', formData, {
+        headers: {
+          'Content-Type': 'multipart/form-data',
+        },
+      });
+
+      if (res.data.success) {
+        setAutoGenResult(res.data.data);
+        if (res.data.data.remaining_credits !== undefined) {
+          setCreditBalance(res.data.data.remaining_credits);
+        }
+      }
+    } catch (err: any) {
+      setErrorMsg(err.response?.data?.message || 'Gagal menganalisis video dan menghasilkan konten.');
+    } finally {
+      setIsGenerating(false);
+    }
+  };
+
   return (
     <div className="space-y-6 max-w-7xl mx-auto pb-12">
       {/* Header & Controls */}
@@ -361,6 +434,7 @@ export const AIContentStudioView: React.FC = () => {
       {/* Studio Navigation Tabs */}
       <div className="flex items-center gap-2 border-b border-slate-200 pb-2 overflow-x-auto">
         {[
+          { key: 'url_video', label: 'Auto Viral (URL / Video)', icon: Globe },
           { key: 'caption', label: 'Caption Generator', icon: FileText },
           { key: 'hashtags', label: 'Strategi Hashtag', icon: Hash },
           { key: 'ideas', label: 'Ide & Pilar Konten', icon: Lightbulb },
@@ -1136,6 +1210,383 @@ export const AIContentStudioView: React.FC = () => {
                   )}
                 </div>
               ))
+            )}
+          </div>
+        </div>
+      )}
+      {/* Tab 8: Auto Viral Content Generator (URL & Video) */}
+      {activeTab === 'url_video' && (
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
+          {/* Left Form: Input URL or Video */}
+          <div className="lg:col-span-5 space-y-4">
+            <div className="bg-white p-6 rounded-2xl border border-slate-200 shadow-sm space-y-4">
+              <div className="flex items-center justify-between pb-3 border-b border-slate-100">
+                <h3 className="text-base font-bold text-navy-900 flex items-center gap-2">
+                  <Globe className="w-5 h-5 text-brand-600" />
+                  Sumber Konten Otomatis
+                </h3>
+                <span className="text-[10px] font-bold uppercase tracking-wider text-purple-600 bg-purple-50 px-2 py-0.5 rounded-full border border-purple-200">
+                  Multimodal AI
+                </span>
+              </div>
+
+              {/* Mode Switcher */}
+              <div className="grid grid-cols-2 gap-2 p-1 bg-slate-100 rounded-xl">
+                <button
+                  type="button"
+                  onClick={() => setSourceMode('url')}
+                  className={`py-2 px-3 rounded-lg text-xs font-bold transition flex items-center justify-center gap-1.5 ${
+                    sourceMode === 'url'
+                      ? 'bg-white text-navy-900 shadow-sm'
+                      : 'text-slate-500 hover:text-navy-900'
+                  }`}
+                >
+                  <Globe className="w-3.5 h-3.5" />
+                  <span>Tautan Web (URL)</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setSourceMode('video')}
+                  className={`py-2 px-3 rounded-lg text-xs font-bold transition flex items-center justify-center gap-1.5 ${
+                    sourceMode === 'video'
+                      ? 'bg-white text-navy-900 shadow-sm'
+                      : 'text-slate-500 hover:text-navy-900'
+                  }`}
+                >
+                  <FileVideo className="w-3.5 h-3.5" />
+                  <span>Video Lokal</span>
+                </button>
+              </div>
+
+              {/* Form URL */}
+              {sourceMode === 'url' ? (
+                <form onSubmit={handleGenerateFromUrl} className="space-y-4">
+                  <div>
+                    <label className="block text-xs font-bold text-slate-700 mb-1.5 uppercase">
+                      URL Artikel / Berita / Blog *
+                    </label>
+                    <div className="relative">
+                      <div className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none text-slate-400">
+                        <LinkIcon className="w-4 h-4" />
+                      </div>
+                      <input
+                        type="url"
+                        required
+                        placeholder="https://kompas.com/... atau https://medium.com/..."
+                        value={sourceUrl}
+                        onChange={(e) => setSourceUrl(e.target.value)}
+                        className="w-full text-xs pl-9 pr-3 py-2.5 border border-slate-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-brand-500 bg-slate-50 font-mono"
+                      />
+                    </div>
+                    <p className="text-[11px] text-slate-400 mt-1.5">
+                      Sistem akan mengambil isi teks artikel secara aman (SSRF protected) lalu mengolahnya menjadi paket konten multi-platform.
+                    </p>
+                  </div>
+
+                  <button
+                    type="submit"
+                    disabled={isGenerating || !sourceUrl}
+                    className="w-full text-xs font-bold py-3 rounded-xl gradient-ai-bg text-white hover:opacity-95 shadow-md shadow-brand-500/20 transition flex items-center justify-center gap-2 disabled:opacity-50"
+                  >
+                    <Sparkles className="w-4 h-4" />
+                    <span>{isGenerating ? 'Mengekstrak & Meracik Konten...' : 'Buat Konten dari URL'}</span>
+                  </button>
+                </form>
+              ) : (
+                /* Form Video */
+                <form onSubmit={handleGenerateFromVideo} className="space-y-4">
+                  <div>
+                    <label className="block text-xs font-bold text-slate-700 mb-1.5 uppercase">
+                      Upload File Video Lokal *
+                    </label>
+                    <div className="border-2 border-dashed border-slate-200 rounded-2xl p-6 text-center hover:border-brand-400 transition bg-slate-50/50">
+                      <input
+                        type="file"
+                        id="video-upload-input"
+                        accept="video/mp4,video/quicktime,video/webm,video/x-matroska,video/x-msvideo"
+                        className="hidden"
+                        onChange={(e) => {
+                          if (e.target.files && e.target.files[0]) {
+                            setVideoFile(e.target.files[0]);
+                          }
+                        }}
+                      />
+                      <label htmlFor="video-upload-input" className="cursor-pointer block">
+                        <div className="w-12 h-12 rounded-2xl bg-brand-50 text-brand-600 flex items-center justify-center mx-auto mb-2">
+                          <UploadCloud className="w-6 h-6" />
+                        </div>
+                        {videoFile ? (
+                          <div className="space-y-1">
+                            <p className="text-xs font-bold text-navy-900 truncate max-w-xs mx-auto">
+                              {videoFile.name}
+                            </p>
+                            <p className="text-[10px] text-slate-500">
+                              {(videoFile.size / (1024 * 1024)).toFixed(2)} MB • Klik untuk ganti
+                            </p>
+                          </div>
+                        ) : (
+                          <div className="space-y-1">
+                            <p className="text-xs font-bold text-navy-900">
+                              Pilih file video atau seret ke sini
+                            </p>
+                            <p className="text-[10px] text-slate-400">
+                              Mendukung MP4, MOV, WebM, MKV (Maks. 100MB)
+                            </p>
+                          </div>
+                        )}
+                      </label>
+                    </div>
+                    <p className="text-[11px] text-slate-400 mt-1.5">
+                      Audio video akan diproses menggunakan FFmpeg &amp; Gemini Multimodal untuk menghasilkan hook viral, timestamps, dan postingan.
+                    </p>
+                  </div>
+
+                  <button
+                    type="submit"
+                    disabled={isGenerating || !videoFile}
+                    className="w-full text-xs font-bold py-3 rounded-xl gradient-ai-bg text-white hover:opacity-95 shadow-md shadow-brand-500/20 transition flex items-center justify-center gap-2 disabled:opacity-50"
+                  >
+                    <Sparkles className="w-4 h-4" />
+                    <span>{isGenerating ? 'Menganalisis Audio Video...' : 'Analisis Video & Buat Konten'}</span>
+                  </button>
+                </form>
+              )}
+            </div>
+
+            {/* Explanatory banner */}
+            <div className="p-4 rounded-2xl bg-purple-50/50 border border-purple-100 text-[11px] text-purple-900 space-y-1.5">
+              <div className="font-bold flex items-center gap-1.5 text-purple-800">
+                <Sparkles className="w-3.5 h-3.5" />
+                <span>Otomatisasi Multi-Format 1-Klik</span>
+              </div>
+              <p className="text-purple-700 leading-relaxed">
+                Anda hanya perlu memasukkan link atau mengunggah video. AI akan menyusun sekaligus postingan untuk <strong>Instagram</strong>, <strong>TikTok</strong>, <strong>LinkedIn</strong>, dan <strong>Telegram</strong> lengkap dengan hook dan tagar.
+              </p>
+            </div>
+          </div>
+
+          {/* Right Panel: Auto-Generated Multi-Platform Results */}
+          <div className="lg:col-span-7 space-y-4">
+            {!autoGenResult ? (
+              <div className="h-full min-h-[420px] flex flex-col items-center justify-center text-center p-8 bg-white rounded-2xl border border-dashed border-slate-300 text-slate-400">
+                <div className="w-14 h-14 rounded-2xl bg-slate-100 flex items-center justify-center mb-3 text-slate-300">
+                  <Globe className="w-7 h-7" />
+                </div>
+                <h4 className="text-sm font-bold text-navy-900 mb-1">Siap Membuat Konten Otomatis</h4>
+                <p className="text-xs max-w-sm text-slate-500 leading-relaxed">
+                  Masukkan tautan URL web atau unggah video di samping untuk menghasilkan hook viral, intisari materi, dan paket postingan multi-platform.
+                </p>
+              </div>
+            ) : (
+              <div className="space-y-4">
+                {/* Meta summary card */}
+                <div className="bg-white p-5 rounded-2xl border border-slate-200 shadow-sm space-y-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-slate-100">
+                    <div className="flex items-center gap-2">
+                      <span className="text-xs font-bold text-navy-900">
+                        {autoGenResult.source_type === 'video' ? '🎬 Analisis Video' : '🌐 Ringkasan Artikel'}
+                      </span>
+                      {autoGenResult.video_duration_seconds ? (
+                        <span className="text-[10px] bg-slate-100 text-slate-600 px-2 py-0.5 rounded-full font-mono">
+                          {autoGenResult.video_duration_seconds}s
+                        </span>
+                      ) : null}
+                    </div>
+
+                    <div className="flex items-center gap-2">
+                      {autoGenResult.is_byok ? (
+                        <span className="text-[10px] font-bold px-2.5 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200">
+                          BYOK (0 Kredit Terpotong)
+                        </span>
+                      ) : (
+                        <span className="text-[10px] font-bold px-2.5 py-0.5 rounded-full bg-slate-100 text-slate-600">
+                          Biaya: {autoGenResult.cost || 0} Kredit
+                        </span>
+                      )}
+                    </div>
+                  </div>
+
+                  {autoGenResult.article_title && (
+                    <h4 className="text-sm font-extrabold text-navy-900">
+                      {autoGenResult.article_title}
+                    </h4>
+                  )}
+
+                  <p className="text-xs text-slate-600 leading-relaxed bg-slate-50 p-3 rounded-xl border border-slate-100">
+                    {autoGenResult.article_summary || autoGenResult.video_summary}
+                  </p>
+                </div>
+
+                {/* Viral Hooks */}
+                {autoGenResult.viral_hooks && autoGenResult.viral_hooks.length > 0 && (
+                  <div className="bg-white p-5 rounded-2xl border border-slate-200 shadow-sm space-y-3">
+                    <div className="flex items-center gap-2 text-rose-600 font-bold text-xs uppercase tracking-wider">
+                      <Flame className="w-4 h-4" />
+                      <span>3-Second Viral Hooks</span>
+                    </div>
+                    <div className="space-y-2">
+                      {autoGenResult.viral_hooks.map((hook: string, hIdx: number) => (
+                        <div
+                          key={hIdx}
+                          className="flex items-center justify-between gap-3 p-3 rounded-xl bg-rose-50/50 border border-rose-100 text-xs font-semibold text-rose-950"
+                        >
+                          <span className="leading-snug">"{hook}"</span>
+                          <button
+                            onClick={() => handleCopyText(hook, 200 + hIdx)}
+                            className="shrink-0 text-[11px] font-bold text-rose-700 hover:text-rose-900 flex items-center gap-1"
+                          >
+                            <Copy className="w-3.5 h-3.5" />
+                            <span>{copiedIndex === 200 + hIdx ? 'Tersalin' : 'Salin'}</span>
+                          </button>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
+                {/* Video Timestamps */}
+                {autoGenResult.timestamps && autoGenResult.timestamps.length > 0 && (
+                  <div className="bg-white p-5 rounded-2xl border border-slate-200 shadow-sm space-y-3">
+                    <div className="flex items-center gap-2 text-brand-600 font-bold text-xs uppercase tracking-wider">
+                      <Clock className="w-4 h-4" />
+                      <span>Penanda Waktu &amp; Poin Penting (Timestamps)</span>
+                    </div>
+                    <div className="divide-y divide-slate-100">
+                      {autoGenResult.timestamps.map((ts: any, tIdx: number) => (
+                        <div key={tIdx} className="py-2 flex items-center gap-3 text-xs">
+                          <span className="font-mono font-bold text-brand-600 bg-brand-50 px-2 py-0.5 rounded text-[11px]">
+                            {ts.time}
+                          </span>
+                          <span className="text-slate-700">{ts.description}</span>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
+                {/* Multi-Platform Posts */}
+                {autoGenResult.generated_posts && (
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                    {/* Instagram */}
+                    {autoGenResult.generated_posts.instagram && (
+                      <div className="bg-white p-4 rounded-2xl border border-slate-200 shadow-sm flex flex-col justify-between space-y-3">
+                        <div className="space-y-2">
+                          <div className="flex items-center justify-between">
+                            <span className="text-xs font-bold text-pink-600 flex items-center gap-1.5">
+                              📸 Instagram Post
+                            </span>
+                          </div>
+                          <p className="text-xs text-slate-700 whitespace-pre-line leading-relaxed max-h-48 overflow-y-auto p-2 bg-slate-50 rounded-xl">
+                            {autoGenResult.generated_posts.instagram.caption}
+                          </p>
+                          {autoGenResult.generated_posts.instagram.hashtags && (
+                            <p className="text-[11px] text-pink-600 font-medium">
+                              {autoGenResult.generated_posts.instagram.hashtags.map((h: string) => h.startsWith('#') ? h : `#${h}`).join(' ')}
+                            </p>
+                          )}
+                        </div>
+                        <button
+                          onClick={() => {
+                            const full = `${autoGenResult.generated_posts.instagram.caption}\n\n${(autoGenResult.generated_posts.instagram.hashtags || []).map((h: string) => h.startsWith('#') ? h : `#${h}`).join(' ')}`;
+                            handleCopyText(full, 301);
+                          }}
+                          className="w-full py-2 rounded-xl text-xs font-bold border border-pink-200 text-pink-700 hover:bg-pink-50 transition flex items-center justify-center gap-1.5"
+                        >
+                          <Copy className="w-3.5 h-3.5" />
+                          <span>{copiedIndex === 301 ? 'Tersalin!' : 'Salin Post Instagram'}</span>
+                        </button>
+                      </div>
+                    )}
+
+                    {/* TikTok */}
+                    {autoGenResult.generated_posts.tiktok && (
+                      <div className="bg-white p-4 rounded-2xl border border-slate-200 shadow-sm flex flex-col justify-between space-y-3">
+                        <div className="space-y-2">
+                          <div className="flex items-center justify-between">
+                            <span className="text-xs font-bold text-slate-900 flex items-center gap-1.5">
+                              🎵 TikTok Video Caption
+                            </span>
+                          </div>
+                          <p className="text-xs text-slate-700 whitespace-pre-line leading-relaxed max-h-48 overflow-y-auto p-2 bg-slate-50 rounded-xl">
+                            {autoGenResult.generated_posts.tiktok.caption}
+                          </p>
+                          {autoGenResult.generated_posts.tiktok.hashtags && (
+                            <p className="text-[11px] text-brand-600 font-medium">
+                              {autoGenResult.generated_posts.tiktok.hashtags.map((h: string) => h.startsWith('#') ? h : `#${h}`).join(' ')}
+                            </p>
+                          )}
+                        </div>
+                        <button
+                          onClick={() => {
+                            const full = `${autoGenResult.generated_posts.tiktok.caption} ${(autoGenResult.generated_posts.tiktok.hashtags || []).map((h: string) => h.startsWith('#') ? h : `#${h}`).join(' ')}`;
+                            handleCopyText(full, 302);
+                          }}
+                          className="w-full py-2 rounded-xl text-xs font-bold border border-slate-300 text-slate-800 hover:bg-slate-50 transition flex items-center justify-center gap-1.5"
+                        >
+                          <Copy className="w-3.5 h-3.5" />
+                          <span>{copiedIndex === 302 ? 'Tersalin!' : 'Salin Caption TikTok'}</span>
+                        </button>
+                      </div>
+                    )}
+
+                    {/* LinkedIn */}
+                    {autoGenResult.generated_posts.linkedin && (
+                      <div className="bg-white p-4 rounded-2xl border border-slate-200 shadow-sm flex flex-col justify-between space-y-3">
+                        <div className="space-y-2">
+                          <div className="flex items-center justify-between">
+                            <span className="text-xs font-bold text-sky-700 flex items-center gap-1.5">
+                              💼 LinkedIn Article / Post
+                            </span>
+                          </div>
+                          <p className="text-xs text-slate-700 whitespace-pre-line leading-relaxed max-h-48 overflow-y-auto p-2 bg-slate-50 rounded-xl">
+                            {autoGenResult.generated_posts.linkedin.post}
+                          </p>
+                          {autoGenResult.generated_posts.linkedin.hashtags && (
+                            <p className="text-[11px] text-sky-700 font-medium">
+                              {autoGenResult.generated_posts.linkedin.hashtags.map((h: string) => h.startsWith('#') ? h : `#${h}`).join(' ')}
+                            </p>
+                          )}
+                        </div>
+                        <button
+                          onClick={() => {
+                            const full = `${autoGenResult.generated_posts.linkedin.post}\n\n${(autoGenResult.generated_posts.linkedin.hashtags || []).map((h: string) => h.startsWith('#') ? h : `#${h}`).join(' ')}`;
+                            handleCopyText(full, 303);
+                          }}
+                          className="w-full py-2 rounded-xl text-xs font-bold border border-sky-200 text-sky-700 hover:bg-sky-50 transition flex items-center justify-center gap-1.5"
+                        >
+                          <Copy className="w-3.5 h-3.5" />
+                          <span>{copiedIndex === 303 ? 'Tersalin!' : 'Salin Post LinkedIn'}</span>
+                        </button>
+                      </div>
+                    )}
+
+                    {/* Telegram */}
+                    {autoGenResult.generated_posts.telegram && (
+                      <div className="bg-white p-4 rounded-2xl border border-slate-200 shadow-sm flex flex-col justify-between space-y-3">
+                        <div className="space-y-2">
+                          <div className="flex items-center justify-between">
+                            <span className="text-xs font-bold text-cyan-600 flex items-center gap-1.5">
+                              ✈️ Telegram Broadcast
+                            </span>
+                          </div>
+                          <p className="text-xs text-slate-700 whitespace-pre-line leading-relaxed max-h-48 overflow-y-auto p-2 bg-slate-50 rounded-xl">
+                            {autoGenResult.generated_posts.telegram.message}
+                          </p>
+                        </div>
+                        <button
+                          onClick={() => {
+                            handleCopyText(autoGenResult.generated_posts.telegram.message, 304);
+                          }}
+                          className="w-full py-2 rounded-xl text-xs font-bold border border-cyan-200 text-cyan-700 hover:bg-cyan-50 transition flex items-center justify-center gap-1.5"
+                        >
+                          <Copy className="w-3.5 h-3.5" />
+                          <span>{copiedIndex === 304 ? 'Tersalin!' : 'Salin Pesan Telegram'}</span>
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                )}
+              </div>
             )}
           </div>
         </div>

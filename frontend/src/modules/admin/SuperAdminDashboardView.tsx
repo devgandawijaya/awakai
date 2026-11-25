@@ -14,7 +14,9 @@ import {
   MessageSquare,
   Send,
   Building2,
-  Layers
+  Layers,
+  Sparkles,
+  Key
 } from 'lucide-react';
 import api from '../../services/api';
 
@@ -88,6 +90,23 @@ interface CmsSectionItem {
   is_active: boolean;
 }
 
+interface AIProviderItem {
+  id: string;
+  name: string;
+  display_name: string;
+  api_base_url: string;
+  is_active: boolean;
+  has_api_key: boolean;
+  api_key_masked: string | null;
+  models: Array<{
+    id: string;
+    model_code: string;
+    display_name: string;
+    token_credit_ratio: number;
+    is_active: boolean;
+  }>;
+}
+
 export const SuperAdminDashboardView: React.FC = () => {
   const [activeTab, setActiveTab] = useState<'kpi' | 'tenants' | 'health' | 'flags' | 'credentials' | 'cms' | 'tickets'>('kpi');
   
@@ -97,6 +116,12 @@ export const SuperAdminDashboardView: React.FC = () => {
   const [flags, setFlags] = useState<FeatureFlagItem[]>([]);
   const [tickets, setTickets] = useState<AdminTicketItem[]>([]);
   const [cmsSections, setCmsSections] = useState<CmsSectionItem[]>([]);
+
+  // AI Master Engine state
+  const [aiProviders, setAiProviders] = useState<AIProviderItem[]>([]);
+  const [selectedAiProvider, setSelectedAiProvider] = useState<string>('gemini');
+  const [aiApiKey, setAiApiKey] = useState<string>('');
+  const [aiBaseUrl, setAiBaseUrl] = useState<string>('');
 
   const [loading, setLoading] = useState<boolean>(true);
   const [actionLoading, setActionLoading] = useState<boolean>(false);
@@ -124,13 +149,14 @@ export const SuperAdminDashboardView: React.FC = () => {
   const fetchInitialData = async () => {
     setLoading(true);
     try {
-      const [resKpis, resTenants, resHealth, resFlags, resTickets, resCms] = await Promise.all([
+      const [resKpis, resTenants, resHealth, resFlags, resTickets, resCms, resAi] = await Promise.all([
         api.get('/admin/kpis'),
         api.get('/admin/companies'),
         api.get('/admin/system/health'),
         api.get('/admin/feature-flags'),
         api.get('/admin/tickets'),
         api.get('/admin/cms/sections'),
+        api.get('/admin/ai-providers'),
       ]);
 
       if (resKpis.data.success) setKpis(resKpis.data.data);
@@ -139,10 +165,36 @@ export const SuperAdminDashboardView: React.FC = () => {
       if (resFlags.data.success) setFlags(resFlags.data.data);
       if (resTickets.data.success) setTickets(resTickets.data.data?.data || resTickets.data.data || []);
       if (resCms.data.success) setCmsSections(resCms.data.data);
+      if (resAi.data.success) setAiProviders(resAi.data.data);
     } catch (err) {
       console.error('Failed to load Super Admin data', err);
     } finally {
       setLoading(false);
+    }
+  };
+
+  const handleSaveAiKey = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setActionLoading(true);
+    setFeedback(null);
+    try {
+      const res = await api.put(`/admin/ai-providers/${selectedAiProvider}`, {
+        api_key: aiApiKey || undefined,
+        api_base_url: aiBaseUrl || undefined,
+        is_active: true,
+      });
+      if (res.data.success) {
+        setFeedback(`Master API Key [${selectedAiProvider.toUpperCase()}] berhasil disimpan dan dienkripsi AES-256.`);
+        setAiApiKey('');
+        const refreshed = await api.get('/admin/ai-providers');
+        if (refreshed.data.success) {
+          setAiProviders(refreshed.data.data);
+        }
+      }
+    } catch (err: any) {
+      setFeedback('Gagal menyimpan API Key AI.');
+    } finally {
+      setActionLoading(false);
     }
   };
 
@@ -547,62 +599,152 @@ export const SuperAdminDashboardView: React.FC = () => {
         </div>
       )}
 
-      {/* TAB 5: Master Credentials */}
+      {/* TAB 5: Master Credentials (AI Engine & OAuth) */}
       {activeTab === 'credentials' && (
-        <div className="bg-white p-6 rounded-2xl border border-slate-200 shadow-sm max-w-xl space-y-4">
-          <h3 className="text-base font-bold text-navy-900">Master OAuth Credentials Configuration</h3>
-          <p className="text-xs text-slate-500">
-            Kredensial Client ID & Client Secret global ini disimpan dengan enkripsi AES-256-CBC untuk proses OAuth tenant.
-          </p>
-
-          <form onSubmit={handleSaveMasterCredentials} className="space-y-3.5">
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+          {/* Card 1: Master AI Engine & API Keys */}
+          <div className="bg-white p-6 rounded-2xl border border-slate-200 shadow-sm space-y-5">
             <div>
-              <label className="text-xs font-bold text-slate-700 block mb-1">Pilih Platform</label>
-              <select
-                value={oauthPlatform}
-                onChange={e => setOauthPlatform(e.target.value)}
-                className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs"
+              <div className="flex items-center gap-2">
+                <Sparkles className="w-5 h-5 text-indigo-600" />
+                <h3 className="text-base font-bold text-navy-900">Master AI Providers & API Keys</h3>
+              </div>
+              <p className="text-xs text-slate-500 mt-1">
+                Kredensial API Key ini digunakan oleh seluruh tenant platform AwakAi untuk AI Studio, peracik konten URL, dan video multimodal. Disimpan dengan enkripsi AES-256-CBC.
+              </p>
+            </div>
+
+            {/* Provider status pills */}
+            <div className="grid grid-cols-2 gap-3">
+              {aiProviders.map(p => (
+                <div key={p.id} className="p-3 rounded-xl border border-slate-200 bg-slate-50 flex items-center justify-between">
+                  <div>
+                    <span className="font-bold text-xs text-navy-900 block">{p.display_name}</span>
+                    <span className="text-[10px] text-slate-500 block font-mono mt-0.5">
+                      {p.api_key_masked || (p.has_api_key ? 'Terkonfigurasi (.env)' : 'Key Belum Diisi')}
+                    </span>
+                  </div>
+                  <span className={`w-2.5 h-2.5 rounded-full ${p.has_api_key ? 'bg-emerald-500' : 'bg-amber-400'}`} />
+                </div>
+              ))}
+            </div>
+
+            <form onSubmit={handleSaveAiKey} className="space-y-3.5 pt-2 border-t border-slate-100">
+              <div>
+                <label className="text-xs font-bold text-slate-700 block mb-1">Pilih AI Provider</label>
+                <select
+                  value={selectedAiProvider}
+                  onChange={e => setSelectedAiProvider(e.target.value)}
+                  className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs focus:ring-2 focus:ring-brand-500 outline-none"
+                >
+                  <option value="gemini">Google Gemini AI (Direkomendasikan: Multimodal & Cepat)</option>
+                  <option value="openai">OpenAI (GPT-4o & GPT-4o Mini)</option>
+                </select>
+              </div>
+
+              <div>
+                <label className="text-xs font-bold text-slate-700 block mb-1">
+                  API Key ({selectedAiProvider === 'gemini' ? 'Google AI Studio Key' : 'OpenAI Secret Key'})
+                </label>
+                <div className="relative">
+                  <input
+                    type="password"
+                    required
+                    value={aiApiKey}
+                    onChange={e => setAiApiKey(e.target.value)}
+                    placeholder={selectedAiProvider === 'gemini' ? 'AIzaSy...' : 'sk-proj-...'}
+                    className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs font-mono focus:ring-2 focus:ring-brand-500 outline-none"
+                  />
+                </div>
+                <span className="text-[10px] text-slate-400 mt-1 block">
+                  Key akan langsung dienkripsi menggunakan AES-256-CBC sebelum disimpan ke database.
+                </span>
+              </div>
+
+              <div>
+                <label className="text-xs font-bold text-slate-700 block mb-1">Custom API Base URL (Opsional)</label>
+                <input
+                  type="url"
+                  value={aiBaseUrl}
+                  onChange={e => setAiBaseUrl(e.target.value)}
+                  placeholder={selectedAiProvider === 'gemini' ? 'https://generativelanguage.googleapis.com/v1beta' : 'https://api.openai.com/v1'}
+                  className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs font-mono focus:ring-2 focus:ring-brand-500 outline-none"
+                />
+              </div>
+
+              <button
+                type="submit"
+                disabled={actionLoading || !aiApiKey}
+                className="w-full px-5 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 disabled:opacity-50 text-white font-bold text-xs shadow-md transition-all flex items-center justify-center gap-2"
               >
-                <option value="meta">Meta / Instagram / Facebook</option>
-                <option value="youtube">YouTube (Google OAuth)</option>
-                <option value="tiktok">TikTok Content Posting API</option>
-                <option value="linkedin">LinkedIn Share API</option>
-                <option value="telegram">Telegram Official Bot API</option>
-              </select>
-            </div>
+                <Key className="w-3.5 h-3.5" />
+                <span>Simpan & Enkripsi Master AI Key</span>
+              </button>
+            </form>
+          </div>
 
+          {/* Card 2: Master Social Media OAuth Credentials */}
+          <div className="bg-white p-6 rounded-2xl border border-slate-200 shadow-sm space-y-4">
             <div>
-              <label className="text-xs font-bold text-slate-700 block mb-1">Client ID</label>
-              <input
-                type="text"
-                required
-                value={clientId}
-                onChange={e => setClientId(e.target.value)}
-                placeholder="Client ID resmi dari platform developer portal..."
-                className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs"
-              />
+              <div className="flex items-center gap-2">
+                <ShieldAlert className="w-5 h-5 text-brand-600" />
+                <h3 className="text-base font-bold text-navy-900">Master OAuth Credentials Configuration</h3>
+              </div>
+              <p className="text-xs text-slate-500 mt-1">
+                Kredensial Client ID & Client Secret global ini disimpan dengan enkripsi AES-256-CBC untuk proses OAuth tenant.
+              </p>
             </div>
 
-            <div>
-              <label className="text-xs font-bold text-slate-700 block mb-1">Client Secret</label>
-              <input
-                type="password"
-                required
-                value={clientSecret}
-                onChange={e => setClientSecret(e.target.value)}
-                placeholder="Client Secret (Akan dienkripsi otomatis)..."
-                className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs"
-              />
-            </div>
+            <form onSubmit={handleSaveMasterCredentials} className="space-y-3.5">
+              <div>
+                <label className="text-xs font-bold text-slate-700 block mb-1">Pilih Platform</label>
+                <select
+                  value={oauthPlatform}
+                  onChange={e => setOauthPlatform(e.target.value)}
+                  className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs focus:ring-2 focus:ring-brand-500 outline-none"
+                >
+                  <option value="meta">Meta / Instagram / Facebook</option>
+                  <option value="youtube">YouTube (Google OAuth)</option>
+                  <option value="tiktok">TikTok Content Posting API</option>
+                  <option value="linkedin">LinkedIn Share API</option>
+                  <option value="telegram">Telegram Official Bot API</option>
+                </select>
+              </div>
 
-            <button
-              type="submit"
-              disabled={actionLoading}
-              className="px-5 py-2.5 rounded-xl bg-brand-600 hover:bg-brand-700 text-white font-bold text-xs shadow-md transition-all"
-            >
-              Simpan & Enkripsi Kredensial
-            </button>
-          </form>
+              <div>
+                <label className="text-xs font-bold text-slate-700 block mb-1">Client ID</label>
+                <input
+                  type="text"
+                  required
+                  value={clientId}
+                  onChange={e => setClientId(e.target.value)}
+                  placeholder="Client ID resmi dari platform developer portal..."
+                  className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs focus:ring-2 focus:ring-brand-500 outline-none"
+                />
+              </div>
+
+              <div>
+                <label className="text-xs font-bold text-slate-700 block mb-1">Client Secret</label>
+                <input
+                  type="password"
+                  required
+                  value={clientSecret}
+                  onChange={e => setClientSecret(e.target.value)}
+                  placeholder="Client Secret (Akan dienkripsi otomatis)..."
+                  className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs focus:ring-2 focus:ring-brand-500 outline-none"
+                />
+              </div>
+
+              <button
+                type="submit"
+                disabled={actionLoading}
+                className="w-full px-5 py-2.5 rounded-xl bg-brand-600 hover:bg-brand-700 text-white font-bold text-xs shadow-md transition-all flex items-center justify-center gap-2"
+              >
+                <Key className="w-3.5 h-3.5" />
+                <span>Simpan & Enkripsi Kredensial OAuth</span>
+              </button>
+            </form>
+          </div>
         </div>
       )}
 

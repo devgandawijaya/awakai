@@ -22,7 +22,38 @@ class Company extends Model
         'timezone',
         'default_language',
         'status',
+        'custom_ai_enabled',
+        'custom_gemini_key',
+        'custom_openai_key',
     ];
+
+    protected $casts = [
+        'custom_ai_enabled' => 'boolean',
+    ];
+
+    public function setCustomApiKey(string $provider, ?string $key): self
+    {
+        $encrypted = $key ? \Illuminate\Support\Facades\Crypt::encryptString($key) : null;
+        if (strtolower($provider) === 'openai') {
+            $this->custom_openai_key = $encrypted;
+        } else {
+            $this->custom_gemini_key = $encrypted;
+        }
+        return $this;
+    }
+
+    public function getCustomApiKey(string $provider): ?string
+    {
+        $raw = strtolower($provider) === 'openai' ? $this->custom_openai_key : $this->custom_gemini_key;
+        if (empty($raw)) {
+            return null;
+        }
+        try {
+            return \Illuminate\Support\Facades\Crypt::decryptString($raw);
+        } catch (\Exception) {
+            return null;
+        }
+    }
 
     /**
      * Anggota pengguna di perusahaan ini.

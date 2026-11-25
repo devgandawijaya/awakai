@@ -90,6 +90,15 @@ class AdminController
     }
 
     /**
+     * Daftar master AI Provider dan Model.
+     */
+    public function aiProviders(): JsonResponse
+    {
+        $providers = $this->adminService->getAiProviders();
+        return ApiResponse::success($providers, 'Daftar master AI Provider berhasil dimuat.');
+    }
+
+    /**
      * Konfigurasi master AI Provider dan Model.
      */
     public function updateAiProvider(string $provider, Request $request): JsonResponse

@@ -70,6 +70,12 @@ class TeamService
      */
     public function inviteMember(string $companyId, array $data, string $currentUserId): array
     {
+        $roleName = $data['role'] ?? 'content_creator';
+
+        if ($roleName === 'super_admin') {
+            throw new Exception("Tidak diizinkan menetapkan peran Super Admin di level workspace.", 403);
+        }
+
         // 1. Verifikasi Kuota Anggota Tim Tenant
         if (!$this->quotaService->canAddTeamMember($companyId)) {
             $plan = $this->quotaService->getActivePlan($companyId);
@@ -78,11 +84,6 @@ class TeamService
 
         $email = strtolower(trim($data['email']));
         $name = trim($data['name'] ?? explode('@', $email)[0]);
-        $roleName = $data['role'] ?? 'content_creator';
-
-        if ($roleName === 'super_admin') {
-            throw new Exception("Tidak diizinkan menetapkan peran Super Admin di level workspace.", 403);
-        }
 
         $role = Role::where('name', $roleName)->first();
         if (!$role) {

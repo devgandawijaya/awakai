@@ -3,7 +3,7 @@
 namespace Tests\Feature;
 
 use App\Modules\AI\Models\AICredit;
-use App\Modules\Auth\Models\Company;
+use App\Modules\Company\Models\Company;
 use App\Modules\Auth\Models\User;
 use App\Modules\Billing\Models\Invoice;
 use App\Modules\Billing\Models\Plan;

@@ -3,7 +3,7 @@
 namespace Tests\Feature;
 
 use App\Modules\Admin\Models\FeatureFlag;
-use App\Modules\Auth\Models\Company;
+use App\Modules\Company\Models\Company;
 use App\Modules\Auth\Models\User;
 use App\Modules\RBAC\Models\Role;
 use App\Modules\Support\Models\SupportTicket;

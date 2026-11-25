@@ -207,4 +207,57 @@ class AuthController extends Controller
             message: 'Profil berhasil diperbarui.'
         );
     }
+
+    /**
+     * Dapatkan konfigurasi AI kustom (BYOK) untuk workspace perusahaan saat ini.
+     */
+    public function getAiSettings(Request $request): JsonResponse
+    {
+        $companyId = app('current_company_id');
+        $company = \App\Modules\Company\Models\Company::findOrFail($companyId);
+
+        $geminiKey = $company->getCustomApiKey('gemini');
+        $openaiKey = $company->getCustomApiKey('openai');
+
+        return ApiResponse::success([
+            'custom_ai_enabled' => (bool) $company->custom_ai_enabled,
+            'has_gemini_key' => !empty($geminiKey),
+            'gemini_key_masked' => !empty($geminiKey) ? substr($geminiKey, 0, 6) . '...' . substr($geminiKey, -4) : null,
+            'has_openai_key' => !empty($openaiKey),
+            'openai_key_masked' => !empty($openaiKey) ? substr($openaiKey, 0, 6) . '...' . substr($openaiKey, -4) : null,
+        ], 'Konfigurasi AI kustom workspace berhasil dimuat.');
+    }
+
+    /**
+     * Perbarui konfigurasi AI kustom (BYOK) untuk workspace perusahaan saat ini.
+     */
+    public function updateAiSettings(Request $request): JsonResponse
+    {
+        $request->validate([
+            'custom_ai_enabled' => ['required', 'boolean'],
+            'gemini_api_key' => ['nullable', 'string', 'max:255'],
+            'openai_api_key' => ['nullable', 'string', 'max:255'],
+        ]);
+
+        $companyId = app('current_company_id');
+        $company = \App\Modules\Company\Models\Company::findOrFail($companyId);
+
+        $company->custom_ai_enabled = (bool) $request->input('custom_ai_enabled');
+
+        if ($request->has('gemini_api_key')) {
+            $company->setCustomApiKey('gemini', $request->input('gemini_api_key'));
+        }
+
+        if ($request->has('openai_api_key')) {
+            $company->setCustomApiKey('openai', $request->input('openai_api_key'));
+        }
+
+        $company->save();
+
+        return ApiResponse::success([
+            'custom_ai_enabled' => $company->custom_ai_enabled,
+            'has_gemini_key' => !empty($company->getCustomApiKey('gemini')),
+            'has_openai_key' => !empty($company->getCustomApiKey('openai')),
+        ], 'Pengaturan API Key AI kustom workspace berhasil disimpan.');
+    }
 }

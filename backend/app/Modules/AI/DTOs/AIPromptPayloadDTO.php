@@ -11,6 +11,8 @@ class AIPromptPayloadDTO
         public float $temperature = 0.7,
         public int $maxTokens = 2048,
         public ?array $responseSchema = null,
-        public bool $requireJson = true
+        public bool $requireJson = true,
+        public ?string $companyId = null,
+        public ?array $inlineMedia = null
     ) {}
 }

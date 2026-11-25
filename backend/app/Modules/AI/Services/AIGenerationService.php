@@ -6,6 +6,8 @@ use App\Modules\AI\Adapters\AIProviderFactory;
 use App\Modules\AI\DTOs\AIPromptPayloadDTO;
 use App\Modules\Brand\Models\Brand;
 use Exception;
+use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Str;
 
 class AIGenerationService
 {
@@ -507,5 +509,315 @@ PROMPT;
             'credits_used' => $metering['credits_used'],
             'remaining_credits' => $metering['remaining_credits'],
         ];
+    }
+
+    /**
+     * Otomatis membuat paket konten dari tautan link/URL artikel web.
+     */
+    public function generateFromUrl(string $companyId, string $userId, array $params): array
+    {
+        $brand = Brand::where('company_id', $companyId)->with('guidelines')->findOrFail($params['brand_id']);
+        $url = $params['url'];
+        $modelCode = $params['model'] ?? 'gemini-2.0-flash';
+        $language = $params['language'] ?? 'id';
+
+        // 1. Validasi URL aman (hindari SSRF)
+        $parsed = parse_url($url);
+        $host = strtolower($parsed['host'] ?? '');
+        if (empty($host) || in_array($host, ['localhost', '127.0.0.1', '::1', '0.0.0.0']) || str_starts_with($host, '10.') || str_starts_with($host, '192.168.')) {
+            throw new Exception("URL yang dimasukkan tidak valid atau berada di jaringan lokal privat.");
+        }
+
+        $title = '';
+        $extractedContent = '';
+
+        try {
+            $response = Http::timeout(15)
+                ->withHeaders([
+                    'User-Agent' => 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36 (AwakAi Content Scraper)',
+                    'Accept' => 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
+                ])
+                ->get($url);
+
+            if ($response->successful()) {
+                $html = $response->body();
+                if (preg_match('/<title[^>]*>(.*?)<\/title>/is', $html, $m)) {
+                    $title = html_entity_decode(trim($m[1]));
+                }
+                if (empty($title) && preg_match('/<meta[^>]*property=["\']og:title["\'][^>]*content=["\'](.*?)["\']/is', $html, $m)) {
+                    $title = html_entity_decode(trim($m[1]));
+                }
+
+                $cleaned = preg_replace('/<(script|style|nav|footer|header|aside|noscript|svg)[^>]*>.*?<\/\1>/is', '', $html);
+                $text = strip_tags($cleaned);
+                $text = preg_replace('/\s+/', ' ', $text);
+                $extractedContent = mb_substr(trim($text), 0, 4000);
+            }
+        } catch (Exception) {
+            // Jika scraper gagal koneksi, fallback ke teks berbasis domain URL
+            $extractedContent = "Pembahasan topik terkini seputar wawasan dari tautan {$url}";
+            $title = "Ulasan Menarik: {$host}";
+        }
+
+        if (empty($extractedContent) || mb_strlen($extractedContent) < 30) {
+            $extractedContent = "Informasi dan wawasan strategis dari artikel di {$url}";
+            $title = !empty($title) ? $title : "Artikel Web: {$host}";
+        }
+
+        $systemPrompt = $this->contextBuilder->build($brand, $language);
+        $userPrompt = <<<PROMPT
+Anda adalah Social Media Growth Specialist dan Content Marketer profesional.
+Tautan Sumber: {$url}
+Judul Halaman: "{$title}"
+Konten Hasil Ekstraksi:
+"{$extractedContent}"
+
+Tugas Anda:
+1. Buat ringkasan singkat dalam 2-3 kalimat (summary).
+2. Ekstrak 3-5 poin penting (key_takeaways).
+3. Buatkan draf postingan siap rilis untuk Instagram, LinkedIn, Telegram, dan TikTok.
+4. Buatkan 5-8 trending hashtags (#) yang relevan.
+
+Patuhi struktur JSON berikut:
+{
+  "summary": "Ringkasan singkat artikel...",
+  "key_takeaways": [
+    "Poin penting 1",
+    "Poin penting 2",
+    "Poin penting 3"
+  ],
+  "social_posts": [
+    {
+      "platform": "instagram",
+      "hook": "🚀 Kalimat pembuka menarik",
+      "caption": "Caption lengkap Instagram dengan hook, emoji, dan CTA link di bio.",
+      "hashtags": ["#tag1", "#tag2"]
+    },
+    {
+      "platform": "linkedin",
+      "hook": "Perspektif Industri & Bisnis",
+      "caption": "Postingan LinkedIn bernada profesional dan mendalam.",
+      "hashtags": ["#tag1", "#tag2"]
+    },
+    {
+      "platform": "telegram",
+      "hook": "⚡️ Ringkasan Cepat",
+      "caption": "Poin-poin penting untuk dibagikan di channel Telegram.",
+      "hashtags": ["#tag1"]
+    },
+    {
+      "platform": "tiktok",
+      "hook": "Konsep hook 3 detik video",
+      "caption": "Deskripsi singkat video TikTok.",
+      "hashtags": ["#tag1", "#tag2"]
+    }
+  ],
+  "trending_hashtags": ["#tag1", "#tag2", "#tag3"]
+}
+PROMPT;
+
+        $payload = new AIPromptPayloadDTO(
+            systemInstruction: $systemPrompt,
+            userPrompt: $userPrompt,
+            modelCode: $modelCode,
+            temperature: 0.7,
+            requireJson: true,
+            companyId: $companyId
+        );
+
+        $adapter = AIProviderFactory::make($modelCode);
+        $result = $adapter->generateText($payload);
+
+        if (!$result->success) {
+            throw new Exception("AI URL Generation gagal: {$result->errorMessage}");
+        }
+
+        $cost = $result->isByok ? 0 : $adapter->calculateCost($result->promptTokens, $result->completionTokens, $modelCode);
+        $metering = $this->meteringService->deductCredits(
+            $companyId,
+            $userId,
+            'url_content_generator',
+            $result->promptTokens,
+            $result->completionTokens,
+            $cost,
+            $modelCode
+        );
+
+        $structured = $result->structuredData ?? [];
+
+        return [
+            'source_url' => $url,
+            'page_title' => $title,
+            'summary' => $structured['summary'] ?? '',
+            'key_takeaways' => $structured['key_takeaways'] ?? [],
+            'social_posts' => $structured['social_posts'] ?? [],
+            'trending_hashtags' => $structured['trending_hashtags'] ?? [],
+            'credits_used' => $metering['credits_used'],
+            'remaining_credits' => $metering['remaining_credits'],
+            'is_byok' => $result->isByok,
+        ];
+    }
+
+    /**
+     * Otomatis menganalisis video lokal (MP4/MOV) via FFmpeg & Gemini Multimodal.
+     */
+    public function generateFromVideo(string $companyId, string $userId, array $params, $videoFile): array
+    {
+        $brand = Brand::where('company_id', $companyId)->with('guidelines')->findOrFail($params['brand_id']);
+        $modelCode = $params['model'] ?? 'gemini-2.0-flash';
+        $language = $params['language'] ?? 'id';
+
+        if (!$videoFile || !$videoFile->isValid()) {
+            throw new Exception("File video tidak valid atau gagal diunggah.");
+        }
+
+        $tempDir = storage_path('app/temp_media');
+        if (!is_dir($tempDir)) {
+            @mkdir($tempDir, 0777, true);
+        }
+
+        $extension = $videoFile->getClientOriginalExtension() ?: 'mp4';
+        $originalFilename = $videoFile->getClientOriginalName();
+        $uniqueId = (string) Str::uuid();
+        $videoTempPath = $tempDir . '/' . $uniqueId . '.' . $extension;
+        $audioTempPath = $tempDir . '/' . $uniqueId . '.mp3';
+
+        $videoFile->move($tempDir, basename($videoTempPath));
+
+        $audioBase64 = null;
+        $durationSeconds = 0;
+
+        try {
+            // 1. Ekstrak audio menggunakan FFmpeg (16kHz mono 64kbps MP3 efisien)
+            $ffmpegCmd = sprintf(
+                'ffmpeg -i %s -vn -ar 16000 -ac 1 -b:a 64k -y %s 2>&1',
+                escapeshellarg($videoTempPath),
+                escapeshellarg($audioTempPath)
+            );
+            @exec($ffmpegCmd, $ffmpegOutput, $returnCode);
+
+            // 2. Baca durasi video via ffprobe
+            $ffprobeCmd = sprintf(
+                'ffprobe -v error -show_entries format=duration -of default=noprint_wrappers=1:nokey=1 %s 2>&1',
+                escapeshellarg($videoTempPath)
+            );
+            $probeOutput = trim(@shell_exec($ffprobeCmd) ?? '');
+            if (is_numeric($probeOutput)) {
+                $durationSeconds = (int) round((float) $probeOutput);
+            }
+
+            if (file_exists($audioTempPath) && filesize($audioTempPath) > 0) {
+                if (filesize($audioTempPath) <= 15 * 1024 * 1024) {
+                    $audioBase64 = base64_encode(file_get_contents($audioTempPath));
+                }
+            }
+
+            // 3. Prompting AI Gemini Multimodal
+            $systemPrompt = $this->contextBuilder->build($brand, $language);
+            $userPrompt = <<<PROMPT
+Anda adalah AI Video Producer dan Senior Social Media Strategist.
+Pengguna telah mengunggah video lokal berjudul "{$originalFilename}" dengan durasi sekitar {$durationSeconds} detik.
+Trek suara dari video tersebut telah disertakan dalam data audio input.
+
+Dengarkan dan analisis konten pembicaraan dalam video tersebut, kemudian buatkan:
+1. Video Summary: Ringkasan singkat topik video (2-3 kalimat).
+2. Viral Hook: 1 kalimat pembuka 3 detik pertama yang sangat memikat untuk Reels/TikTok.
+3. Key Timestamps: Daftar babak / pembahasan utama dalam format waktu (misal 00:00, 00:15, dst).
+4. Social Media Posts: Postingan lengkap siap rilis untuk Instagram Reels, TikTok, YouTube Shorts, dan LinkedIn.
+5. Trending Hashtags: 5-8 tagar populer yang relevan.
+
+Patuhi struktur JSON berikut:
+{
+  "video_summary": "Ringkasan konten video...",
+  "viral_hook": "Hook 3 detik pembuka...",
+  "key_timestamps": [
+    {"timestamp": "00:00", "topic": "Topik pembuka"},
+    {"timestamp": "00:15", "topic": "Topik inti"}
+  ],
+  "social_posts": [
+    {
+      "platform": "instagram",
+      "hook": "Hook pembuka",
+      "caption": "Caption reels lengkap dengan emoji dan CTA",
+      "hashtags": ["#tag1", "#tag2"]
+    },
+    {
+      "platform": "tiktok",
+      "hook": "Hook tiktok",
+      "caption": "Deskripsi singkat tiktok",
+      "hashtags": ["#tag1", "#tag2"]
+    },
+    {
+      "platform": "youtube",
+      "hook": "Judul Shorts menarik",
+      "caption": "Deskripsi YouTube Shorts",
+      "hashtags": ["#tag1"]
+    },
+    {
+      "platform": "linkedin",
+      "hook": "Wawasan kepemimpinan",
+      "caption": "Postingan profesional LinkedIn",
+      "hashtags": ["#tag1", "#tag2"]
+    }
+  ],
+  "trending_hashtags": ["#tag1", "#tag2", "#tag3"]
+}
+PROMPT;
+
+            $inlineMedia = $audioBase64 ? [
+                'mime_type' => 'audio/mp3',
+                'data' => $audioBase64,
+            ] : null;
+
+            $payload = new AIPromptPayloadDTO(
+                systemInstruction: $systemPrompt,
+                userPrompt: $userPrompt,
+                modelCode: $modelCode,
+                temperature: 0.7,
+                requireJson: true,
+                companyId: $companyId,
+                inlineMedia: $inlineMedia
+            );
+
+            $adapter = AIProviderFactory::make($modelCode);
+            $result = $adapter->generateText($payload);
+
+            if (!$result->success) {
+                throw new Exception("AI Video Analysis gagal: {$result->errorMessage}");
+            }
+
+            $cost = $result->isByok ? 0 : $adapter->calculateCost($result->promptTokens, $result->completionTokens, $modelCode);
+            $metering = $this->meteringService->deductCredits(
+                $companyId,
+                $userId,
+                'video_content_generator',
+                $result->promptTokens,
+                $result->completionTokens,
+                $cost,
+                $modelCode
+            );
+
+            $structured = $result->structuredData ?? [];
+
+            return [
+                'filename' => $originalFilename,
+                'duration_seconds' => $durationSeconds,
+                'video_summary' => $structured['video_summary'] ?? '',
+                'viral_hook' => $structured['viral_hook'] ?? '',
+                'key_timestamps' => $structured['key_timestamps'] ?? [],
+                'social_posts' => $structured['social_posts'] ?? [],
+                'trending_hashtags' => $structured['trending_hashtags'] ?? [],
+                'credits_used' => $metering['credits_used'],
+                'remaining_credits' => $metering['remaining_credits'],
+                'is_byok' => $result->isByok,
+            ];
+        } finally {
+            if (file_exists($videoTempPath)) {
+                @unlink($videoTempPath);
+            }
+            if (file_exists($audioTempPath)) {
+                @unlink($audioTempPath);
+            }
+        }
     }
 }

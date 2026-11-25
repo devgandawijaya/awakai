@@ -69,6 +69,7 @@ class TeamController extends Controller
                 statusCode: 201
             );
         } catch (Exception $e) {
+            \Illuminate\Support\Facades\Log::error("Team invite error: " . $e->getMessage() . "\n" . $e->getTraceAsString());
             $statusCode = in_array($e->getCode(), [400, 402, 403, 404, 422]) ? $e->getCode() : 500;
             return ApiResponse::error(
                 message: $e->getMessage(),

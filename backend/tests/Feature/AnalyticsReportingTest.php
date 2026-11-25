@@ -5,7 +5,7 @@ namespace Tests\Feature;
 use App\Modules\Analytics\Models\AnalyticsReport;
 use App\Modules\Analytics\Models\PostMetric;
 use App\Modules\Analytics\Models\SocialAccountMetric;
-use App\Modules\Auth\Models\Company;
+use App\Modules\Company\Models\Company;
 use App\Modules\Auth\Models\User;
 use App\Modules\Brand\Models\Brand;
 use App\Modules\Content\Models\ContentPost;

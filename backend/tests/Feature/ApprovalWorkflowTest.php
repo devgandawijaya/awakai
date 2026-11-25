@@ -3,7 +3,7 @@
 namespace Tests\Feature;
 
 use App\Modules\Approval\Models\ContentApproval;
-use App\Modules\Auth\Models\Company;
+use App\Modules\Company\Models\Company;
 use App\Modules\Auth\Models\User;
 use App\Modules\Brand\Models\Brand;
 use App\Modules\Content\Models\ContentPost;

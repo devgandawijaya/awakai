@@ -12,7 +12,8 @@ class AITextResultDTO
         public int $completionTokens = 0,
         public string $modelUsed = '',
         public ?string $errorMessage = null,
-        public ?array $rawResponse = null
+        public ?array $rawResponse = null,
+        public bool $isByok = false
     ) {}
 
     public static function successful(
@@ -21,7 +22,8 @@ class AITextResultDTO
         int $promptTokens,
         int $completionTokens,
         string $modelUsed,
-        array $rawResponse = []
+        array $rawResponse = [],
+        bool $isByok = false
     ): self {
         return new self(
             success: true,
@@ -30,7 +32,8 @@ class AITextResultDTO
             promptTokens: $promptTokens,
             completionTokens: $completionTokens,
             modelUsed: $modelUsed,
-            rawResponse: $rawResponse
+            rawResponse: $rawResponse,
+            isByok: $isByok
         );
     }
 
