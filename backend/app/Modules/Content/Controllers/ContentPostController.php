@@ -54,6 +54,16 @@ class ContentPostController extends Controller
         );
     }
 
+    public function update(ContentPostRequest $request, string $id): JsonResponse
+    {
+        $post = $this->contentService->updatePost($id, $request->validated());
+
+        return ApiResponse::success(
+            data: $post,
+            message: 'Konten postingan berhasil diperbarui.'
+        );
+    }
+
     public function submitApproval(string $id): JsonResponse
     {
         $post = $this->contentService->submitApproval($id);

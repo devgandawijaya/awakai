@@ -53,22 +53,30 @@ export const CalendarView: React.FC = () => {
     setCurrentDate(new Date(year, month + 1, 1));
   };
 
+  const toLocalDateTimeInput = (isoString: string) => {
+    const d = new Date(isoString);
+    if (Number.isNaN(d.getTime())) return isoString.substring(0, 16);
+    const pad = (n: number) => String(n).padStart(2, '0');
+    return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+  };
+
   const handleReschedule = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!selectedEvent || !newDate) return;
 
     setIsRescheduling(true);
     try {
+      const isoUtc = new Date(newDate).toISOString();
       const res = await api.patch(`/calendar/posts/${selectedEvent.id}/reschedule`, {
-        new_scheduled_at: newDate,
+        new_scheduled_at: isoUtc,
       });
 
       if (res.data.success) {
         setSelectedEvent(null);
         fetchCalendarEvents();
       }
-    } catch (err) {
-      console.error('Gagal mengubah jadwal:', err);
+    } catch (err: any) {
+      alert(err.response?.data?.message || 'Gagal mengubah jadwal postingan.');
     } finally {
       setIsRescheduling(false);
     }
@@ -162,7 +170,11 @@ export const CalendarView: React.FC = () => {
           {/* Month Day Cells */}
           {daysArray.map((day) => {
             const dateStr = `${year}-${String(month + 1).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
-            const dayEvents = events.filter((e) => e.scheduled_at.startsWith(dateStr));
+            const dayEvents = events.filter((e) => {
+              const d = new Date(e.scheduled_at);
+              const localStr = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+              return localStr === dateStr;
+            });
 
             const isToday =
               new Date().toDateString() === new Date(year, month, day).toDateString();
@@ -196,7 +208,7 @@ export const CalendarView: React.FC = () => {
                       key={ev.id}
                       onClick={() => {
                         setSelectedEvent(ev);
-                        setNewDate(ev.scheduled_at.substring(0, 16));
+                        setNewDate(toLocalDateTimeInput(ev.scheduled_at));
                       }}
                       className="p-1.5 rounded-lg bg-white border border-slate-200/80 hover:border-brand-400 shadow-xs cursor-pointer text-[10px] transition-all hover:scale-[1.02]"
                     >
@@ -207,6 +219,15 @@ export const CalendarView: React.FC = () => {
                         <span className="font-semibold text-brand-600 truncate">{ev.brand?.name}</span>
                         <span className="capitalize px-1 rounded bg-slate-100">{ev.status}</span>
                       </div>
+                      {Array.isArray(ev.platforms) && ev.platforms.length > 0 && (
+                        <div className="flex flex-wrap gap-1 mt-1">
+                          {ev.platforms.map((p: any, idx: number) => (
+                            <span key={idx} className="text-[8px] font-bold uppercase px-1 py-0.2 rounded bg-slate-100 text-slate-600">
+                              {p.code || p.name}
+                            </span>
+                          ))}
+                        </div>
+                      )}
                     </div>
                   ))}
                 </div>
@@ -241,21 +262,29 @@ export const CalendarView: React.FC = () => {
                 />
               </div>
 
-              <div className="pt-3 flex items-center justify-end space-x-2 border-t border-slate-100">
-                <button
-                  type="button"
-                  onClick={() => setSelectedEvent(null)}
-                  className="px-4 py-2 rounded-xl text-xs font-semibold text-slate-600 hover:bg-slate-100"
+              <div className="pt-3 flex items-center justify-between gap-2 border-t border-slate-100">
+                <a
+                  href={`/dashboard?tab=composer&post_id=${selectedEvent.id}`}
+                  className="px-3 py-2 rounded-xl text-xs font-bold text-brand-600 bg-brand-50 hover:bg-brand-100 transition-colors"
                 >
-                  Batal
-                </button>
-                <button
-                  type="submit"
-                  disabled={isRescheduling}
-                  className="px-5 py-2 rounded-xl gradient-ai-bg text-white text-xs font-bold shadow-md hover:opacity-95 disabled:opacity-50"
-                >
-                  {isRescheduling ? 'Menyimpan...' : 'Perbarui Jadwal'}
-                </button>
+                  Edit di Composer
+                </a>
+                <div className="flex items-center space-x-2">
+                  <button
+                    type="button"
+                    onClick={() => setSelectedEvent(null)}
+                    className="px-4 py-2 rounded-xl text-xs font-semibold text-slate-600 hover:bg-slate-100"
+                  >
+                    Batal
+                  </button>
+                  <button
+                    type="submit"
+                    disabled={isRescheduling}
+                    className="px-5 py-2 rounded-xl gradient-ai-bg text-white text-xs font-bold shadow-md hover:opacity-95 disabled:opacity-50"
+                  >
+                    {isRescheduling ? 'Menyimpan...' : 'Perbarui Jadwal'}
+                  </button>
+                </div>
               </div>
             </form>
           </div>

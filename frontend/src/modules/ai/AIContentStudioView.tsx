@@ -20,6 +20,8 @@ import {
   FileVideo
 } from 'lucide-react';
 import api from '../../services/api';
+import { useWorkspaceStore } from '../../stores/workspaceStore';
+import { ComposerSeedDraft } from '../../types';
 
 interface Brand {
   id: string;
@@ -34,16 +36,22 @@ interface AIModel {
   token_credit_ratio: number;
 }
 
-export const AIContentStudioView: React.FC = () => {
+interface AIContentStudioViewProps {
+  onSendToComposer?: (draft: ComposerSeedDraft) => void;
+}
+
+export const AIContentStudioView: React.FC<AIContentStudioViewProps> = ({ onSendToComposer }) => {
+  const { quota, setQuota } = useWorkspaceStore();
   const [activeTab, setActiveTab] = useState<'caption' | 'hashtags' | 'ideas' | 'script' | 'repurpose' | 'rewrite' | 'image_prompt' | 'url_video'>('url_video');
   const [brands, setBrands] = useState<Brand[]>([]);
   const [selectedBrandId, setSelectedBrandId] = useState<string>('');
   const [models, setModels] = useState<AIModel[]>([]);
   const [selectedModel, setSelectedModel] = useState<string>('gemini-2.0-flash');
-  const [creditBalance, setCreditBalance] = useState<number>(10000);
+  const [creditBalance, setCreditBalance] = useState<number>(0);
   const [isGenerating, setIsGenerating] = useState<boolean>(false);
   const [copiedIndex, setCopiedIndex] = useState<number | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [simulatedNotice, setSimulatedNotice] = useState<boolean>(false);
 
   // URL & Video Auto Generator form state
   const [sourceMode, setSourceMode] = useState<'url' | 'video'>('url');
@@ -79,7 +87,7 @@ export const AIContentStudioView: React.FC = () => {
 
   // Rewrite / Tone & Translator form state
   const [rewriteSourceText, setRewriteSourceText] = useState('');
-  const [rewriteTone, setRewriteTone] = useState('Profesional dan meyakinkan');
+  const [rewriteTone, setRewriteTone] = useState('Profesional dan berwibawa');
   const [rewriteLanguage, setRewriteLanguage] = useState('id');
   const [rewriteResults, setRewriteResults] = useState<any[]>([]);
 
@@ -126,12 +134,75 @@ export const AIContentStudioView: React.FC = () => {
     setTimeout(() => setCopiedIndex(null), 2000);
   };
 
+  const handleSendPostsToComposer = (
+    posts: Array<{ platform: string; hook?: string; caption: string; hashtags?: string[] }>,
+    title?: string,
+    fallbackSummary?: string,
+    extraHashtags?: string[]
+  ) => {
+    if (!onSendToComposer) return;
+    const variantCaptions: Record<string, string> = {};
+    const variantHashtags: Record<string, string> = {};
+    const selectedPlatforms: string[] = [];
+    const collectedTags = new Set<string>(
+      (extraHashtags || []).map((h) => (h.startsWith('#') ? h : `#${h}`))
+    );
+
+    posts.forEach((p) => {
+      const code = (p.platform || '').toLowerCase();
+      if (!code) return;
+      if (!selectedPlatforms.includes(code)) {
+        selectedPlatforms.push(code);
+      }
+      const text = [p.hook, p.caption].filter(Boolean).join('\n\n');
+      variantCaptions[code] = text;
+      const normalizedTags = (p.hashtags || []).map((h) => (h.startsWith('#') ? h : `#${h}`));
+      if (normalizedTags.length > 0) {
+        variantHashtags[code] = normalizedTags.join(', ');
+      }
+      normalizedTags.forEach((tag) => collectedTags.add(tag));
+    });
+
+    const firstCaption = posts[0]
+      ? [posts[0].hook, posts[0].caption].filter(Boolean).join('\n\n')
+      : (fallbackSummary || '');
+
+    onSendToComposer({
+      brandId: selectedBrandId,
+      title: title || 'Kampanye AI Multi-Platform',
+      masterCaption: fallbackSummary || firstCaption,
+      masterHashtags: Array.from(collectedTags).join(', '),
+      selectedPlatforms: selectedPlatforms.length > 0 ? selectedPlatforms : ['instagram', 'facebook', 'youtube', 'tiktok', 'linkedin', 'telegram'],
+      variantCaptions,
+      variantHashtags,
+    });
+  };
+
+  const syncCreditState = (remaining?: number, simulated?: boolean) => {
+    if (typeof remaining === 'number') {
+      setCreditBalance(remaining);
+      if (quota) {
+        setQuota({ ...quota, ai_credit_balance: remaining });
+      }
+    }
+    setSimulatedNotice(Boolean(simulated));
+  };
+
+  const requireBrandSelected = (): boolean => {
+    if (!selectedBrandId) {
+      setErrorMsg('Belum ada Brand aktif. Silakan buat Brand terlebih dahulu di menu Pengaturan Brand.');
+      return false;
+    }
+    return true;
+  };
+
   const handleGenerateCaption = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!selectedBrandId || !captionTopic) return;
+    if (!requireBrandSelected() || !captionTopic) return;
 
     setIsGenerating(true);
     setErrorMsg(null);
+    setSimulatedNotice(false);
 
     try {
       const res = await api.post('/ai/generate/caption', {
@@ -145,7 +216,7 @@ export const AIContentStudioView: React.FC = () => {
 
       if (res.data.success) {
         setCaptionResults(res.data.data.captions || []);
-        setCreditBalance(res.data.data.remaining_credits);
+        syncCreditState(res.data.data.remaining_credits, res.data.data.is_simulated);
       }
     } catch (err: any) {
       setErrorMsg(err.response?.data?.message || 'Gagal menghasilkan caption.');
@@ -156,10 +227,11 @@ export const AIContentStudioView: React.FC = () => {
 
   const handleGenerateHashtags = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!selectedBrandId || !hashtagTopic) return;
+    if (!requireBrandSelected() || !hashtagTopic) return;
 
     setIsGenerating(true);
     setErrorMsg(null);
+    setSimulatedNotice(false);
 
     try {
       const res = await api.post('/ai/generate/hashtags', {
@@ -171,7 +243,7 @@ export const AIContentStudioView: React.FC = () => {
 
       if (res.data.success) {
         setHashtagResults(res.data.data);
-        setCreditBalance(res.data.data.remaining_credits);
+        syncCreditState(res.data.data.remaining_credits, res.data.data.is_simulated);
       }
     } catch (err: any) {
       setErrorMsg(err.response?.data?.message || 'Gagal menghasilkan tagar.');
@@ -182,10 +254,11 @@ export const AIContentStudioView: React.FC = () => {
 
   const handleGenerateIdeas = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!selectedBrandId || !ideaTheme) return;
+    if (!requireBrandSelected() || !ideaTheme) return;
 
     setIsGenerating(true);
     setErrorMsg(null);
+    setSimulatedNotice(false);
 
     try {
       const res = await api.post('/ai/generate/ideas', {
@@ -197,7 +270,7 @@ export const AIContentStudioView: React.FC = () => {
 
       if (res.data.success) {
         setIdeaResults(res.data.data.ideas || []);
-        setCreditBalance(res.data.data.remaining_credits);
+        syncCreditState(res.data.data.remaining_credits, res.data.data.is_simulated);
       }
     } catch (err: any) {
       setErrorMsg(err.response?.data?.message || 'Gagal menghasilkan ide konten.');
@@ -208,10 +281,11 @@ export const AIContentStudioView: React.FC = () => {
 
   const handleGenerateScript = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!selectedBrandId || !scriptCoreMessage) return;
+    if (!requireBrandSelected() || !scriptCoreMessage) return;
 
     setIsGenerating(true);
     setErrorMsg(null);
+    setSimulatedNotice(false);
 
     try {
       const res = await api.post('/ai/generate/script', {
@@ -224,7 +298,7 @@ export const AIContentStudioView: React.FC = () => {
 
       if (res.data.success) {
         setScriptResult(res.data.data.script);
-        setCreditBalance(res.data.data.remaining_credits);
+        syncCreditState(res.data.data.remaining_credits, res.data.data.is_simulated);
       }
     } catch (err: any) {
       setErrorMsg(err.response?.data?.message || 'Gagal menghasilkan naskah video.');
@@ -235,10 +309,11 @@ export const AIContentStudioView: React.FC = () => {
 
   const handleRepurpose = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!selectedBrandId || !repurposeSource) return;
+    if (!requireBrandSelected() || !repurposeSource) return;
 
     setIsGenerating(true);
     setErrorMsg(null);
+    setSimulatedNotice(false);
 
     try {
       const res = await api.post('/ai/generate/repurpose', {
@@ -249,7 +324,7 @@ export const AIContentStudioView: React.FC = () => {
 
       if (res.data.success) {
         setRepurposeResults(res.data.data.variants || []);
-        setCreditBalance(res.data.data.remaining_credits);
+        syncCreditState(res.data.data.remaining_credits, res.data.data.is_simulated);
       }
     } catch (err: any) {
       setErrorMsg(err.response?.data?.message || 'Gagal mendaur ulang konten.');
@@ -264,9 +339,11 @@ export const AIContentStudioView: React.FC = () => {
 
     setIsGenerating(true);
     setErrorMsg(null);
+    setSimulatedNotice(false);
 
     try {
       const res = await api.post('/ai/generate/rewrite', {
+        brand_id: selectedBrandId || undefined,
         text: rewriteSourceText,
         target_tone: rewriteTone,
         target_language: rewriteLanguage,
@@ -275,7 +352,7 @@ export const AIContentStudioView: React.FC = () => {
 
       if (res.data.success) {
         setRewriteResults(res.data.data.rewrites || []);
-        setCreditBalance(res.data.data.remaining_credits);
+        syncCreditState(res.data.data.remaining_credits, res.data.data.is_simulated);
       }
     } catch (err: any) {
       setErrorMsg(err.response?.data?.message || 'Gagal menulis ulang konten.');
@@ -290,9 +367,11 @@ export const AIContentStudioView: React.FC = () => {
 
     setIsGenerating(true);
     setErrorMsg(null);
+    setSimulatedNotice(false);
 
     try {
       const res = await api.post('/ai/generate/image-prompt', {
+        brand_id: selectedBrandId || undefined,
         topic: imageTopic,
         platform: imagePlatform,
         visual_style: imageStyle,
@@ -302,7 +381,7 @@ export const AIContentStudioView: React.FC = () => {
 
       if (res.data.success) {
         setImagePromptResults(res.data.data.image_prompts || []);
-        setCreditBalance(res.data.data.remaining_credits);
+        syncCreditState(res.data.data.remaining_credits, res.data.data.is_simulated);
       }
     } catch (err: any) {
       setErrorMsg(err.response?.data?.message || 'Gagal menghasilkan prompt visual.');
@@ -313,10 +392,11 @@ export const AIContentStudioView: React.FC = () => {
 
   const handleGenerateFromUrl = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!selectedBrandId || !sourceUrl) return;
+    if (!requireBrandSelected() || !sourceUrl) return;
 
     setIsGenerating(true);
     setErrorMsg(null);
+    setSimulatedNotice(false);
     setAutoGenResult(null);
 
     try {
@@ -328,9 +408,7 @@ export const AIContentStudioView: React.FC = () => {
 
       if (res.data.success) {
         setAutoGenResult(res.data.data);
-        if (res.data.data.remaining_credits !== undefined) {
-          setCreditBalance(res.data.data.remaining_credits);
-        }
+        syncCreditState(res.data.data.remaining_credits, res.data.data.is_simulated);
       }
     } catch (err: any) {
       setErrorMsg(err.response?.data?.message || 'Gagal menghasilkan konten dari tautan URL.');
@@ -341,10 +419,11 @@ export const AIContentStudioView: React.FC = () => {
 
   const handleGenerateFromVideo = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!selectedBrandId || !videoFile) return;
+    if (!requireBrandSelected() || !videoFile) return;
 
     setIsGenerating(true);
     setErrorMsg(null);
+    setSimulatedNotice(false);
     setAutoGenResult(null);
 
     try {
@@ -361,9 +440,7 @@ export const AIContentStudioView: React.FC = () => {
 
       if (res.data.success) {
         setAutoGenResult(res.data.data);
-        if (res.data.data.remaining_credits !== undefined) {
-          setCreditBalance(res.data.data.remaining_credits);
-        }
+        syncCreditState(res.data.data.remaining_credits, res.data.data.is_simulated);
       }
     } catch (err: any) {
       setErrorMsg(err.response?.data?.message || 'Gagal menganalisis video dan menghasilkan konten.');
@@ -428,6 +505,15 @@ export const AIContentStudioView: React.FC = () => {
         <div className="p-4 rounded-xl bg-red-50 border border-red-200 text-red-700 text-xs flex items-center justify-between">
           <span>{errorMsg}</span>
           <button onClick={() => setErrorMsg(null)} className="font-bold underline ml-2">Tutup</button>
+        </div>
+      )}
+
+      {simulatedNotice && (
+        <div className="p-3.5 rounded-xl bg-amber-50 border border-amber-200 text-amber-800 text-xs flex items-center justify-between">
+          <span>
+            Mode Simulasi AI aktif — kunci API provider (Gemini/OpenAI) belum dikonfigurasi, sehingga kredit AI workspace Anda tidak dipotong. Atur API Key di menu Pengaturan untuk respons live AI.
+          </span>
+          <button onClick={() => setSimulatedNotice(false)} className="font-bold underline ml-2 shrink-0">Tutup</button>
         </div>
       )}
 
@@ -496,9 +582,10 @@ export const AIContentStudioView: React.FC = () => {
                   className="w-full text-xs border border-slate-300 rounded-xl px-3 py-2 bg-slate-50 font-medium"
                 >
                   <option value="instagram">Instagram</option>
+                  <option value="facebook">Facebook</option>
+                  <option value="youtube">YouTube</option>
                   <option value="tiktok">TikTok</option>
                   <option value="linkedin">LinkedIn</option>
-                  <option value="facebook">Facebook</option>
                   <option value="telegram">Telegram</option>
                 </select>
               </div>
@@ -562,13 +649,32 @@ export const AIContentStudioView: React.FC = () => {
                       <span className="text-xs font-bold uppercase tracking-wider text-brand-600 bg-brand-50 px-2.5 py-1 rounded-md">
                         Opsi #{idx + 1}
                       </span>
-                      <button
-                        onClick={() => handleCopyText(fullText, idx)}
-                        className="text-xs font-semibold flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-200 hover:bg-slate-50 text-slate-700 transition"
-                      >
-                        {isCopied ? <Check className="w-3.5 h-3.5 text-emerald-600" /> : <Copy className="w-3.5 h-3.5" />}
-                        {isCopied ? 'Tersalin!' : 'Salin Caption'}
-                      </button>
+                      <div className="flex items-center gap-2">
+                        {onSendToComposer && (
+                          <button
+                            onClick={() => {
+                              const captionBody = [c.hook, c.body, c.call_to_action].filter(Boolean).join('\n\n');
+                              handleSendPostsToComposer(
+                                [{ platform: captionPlatform, hook: c.hook, caption: `${c.body}\n\n${c.call_to_action || ''}`.trim(), hashtags: c.hashtags }],
+                                captionTopic,
+                                captionBody,
+                                c.hashtags
+                              );
+                            }}
+                            className="text-xs font-bold flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-brand-600 text-white hover:bg-brand-700 transition"
+                          >
+                            <Share2 className="w-3.5 h-3.5" />
+                            Kirim ke Composer
+                          </button>
+                        )}
+                        <button
+                          onClick={() => handleCopyText(fullText, idx)}
+                          className="text-xs font-semibold flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-200 hover:bg-slate-50 text-slate-700 transition"
+                        >
+                          {isCopied ? <Check className="w-3.5 h-3.5 text-emerald-600" /> : <Copy className="w-3.5 h-3.5" />}
+                          {isCopied ? 'Tersalin!' : 'Salin Caption'}
+                        </button>
+                      </div>
                     </div>
 
                     <div className="space-y-2 text-xs text-navy-900">
@@ -628,9 +734,11 @@ export const AIContentStudioView: React.FC = () => {
                 className="w-full text-xs border border-slate-300 rounded-xl px-3 py-2 bg-slate-50 font-medium"
               >
                 <option value="instagram">Instagram (Maks 30)</option>
+                <option value="facebook">Facebook</option>
+                <option value="youtube">YouTube Tags</option>
                 <option value="tiktok">TikTok</option>
                 <option value="linkedin">LinkedIn (Maks 5)</option>
-                <option value="youtube">YouTube Tags</option>
+                <option value="telegram">Telegram</option>
               </select>
             </div>
 
@@ -839,6 +947,9 @@ export const AIContentStudioView: React.FC = () => {
                   <option value="tiktok">TikTok</option>
                   <option value="instagram">Instagram Reels</option>
                   <option value="youtube">YouTube Shorts</option>
+                  <option value="facebook">Facebook Reels</option>
+                  <option value="linkedin">LinkedIn Video</option>
+                  <option value="telegram">Telegram Video Note</option>
                 </select>
               </div>
             </div>
@@ -929,21 +1040,31 @@ export const AIContentStudioView: React.FC = () => {
               <textarea
                 required
                 rows={5}
-                placeholder="Tempel teks lengkap Anda di sini untuk otomatis dipecah menjadi postingan Instagram, LinkedIn, dan Telegram..."
+                placeholder="Tempel teks lengkap Anda di sini untuk otomatis dipecah menjadi postingan Instagram, Facebook, YouTube, TikTok, LinkedIn, dan Telegram..."
                 value={repurposeSource}
                 onChange={(e) => setRepurposeSource(e.target.value)}
                 className="w-full text-xs border border-slate-300 rounded-xl p-3 focus:outline-none focus:ring-2 focus:ring-brand-500"
               />
             </div>
 
-            <div className="flex justify-end">
+            <div className="flex justify-end gap-2">
+              {onSendToComposer && repurposeResults.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => handleSendPostsToComposer(repurposeResults, 'Repurpose AI 6 Sosmed')}
+                  className="text-xs font-bold px-4 py-2.5 rounded-xl border border-brand-600 text-brand-700 hover:bg-brand-50 transition flex items-center gap-1.5"
+                >
+                  <Share2 className="w-4 h-4" />
+                  Kirim Semua ({repurposeResults.length} Sosmed) ke Composer
+                </button>
+              )}
               <button
                 type="submit"
                 disabled={isGenerating}
                 className="text-xs font-bold px-6 py-2.5 rounded-xl gradient-ai-bg text-white hover:opacity-95 shadow-md shadow-brand-500/20 transition flex items-center gap-2 disabled:opacity-50"
               >
                 <Sparkles className="w-4 h-4" />
-                {isGenerating ? 'Mendaur Ulang Konten...' : 'Daur Ulang ke Multi-Platform'}
+                {isGenerating ? 'Mendaur Ulang Konten...' : 'Daur Ulang ke 6 Platform'}
               </button>
             </div>
           </form>
@@ -1113,9 +1234,11 @@ export const AIContentStudioView: React.FC = () => {
                   className="w-full text-xs border border-slate-300 rounded-xl p-2.5 bg-slate-50 text-slate-700 focus:outline-none focus:ring-2 focus:ring-brand-500"
                 >
                   <option value="instagram">Instagram Feed</option>
+                  <option value="facebook">Facebook Post Banner</option>
                   <option value="youtube">YouTube Thumbnail</option>
                   <option value="tiktok">TikTok Cover</option>
                   <option value="linkedin">LinkedIn Banner</option>
+                  <option value="telegram">Telegram Channel Cover</option>
                 </select>
               </div>
 
@@ -1360,7 +1483,7 @@ export const AIContentStudioView: React.FC = () => {
                 <span>Otomatisasi Multi-Format 1-Klik</span>
               </div>
               <p className="text-purple-700 leading-relaxed">
-                Anda hanya perlu memasukkan link atau mengunggah video. AI akan menyusun sekaligus postingan untuk <strong>Instagram</strong>, <strong>TikTok</strong>, <strong>LinkedIn</strong>, dan <strong>Telegram</strong> lengkap dengan hook dan tagar.
+                Anda hanya perlu memasukkan link atau mengunggah video. AI akan menyusun sekaligus postingan untuk <strong>seluruh 6 platform</strong>: <strong>Instagram</strong>, <strong>Facebook</strong>, <strong>YouTube</strong>, <strong>TikTok</strong>, <strong>LinkedIn</strong>, dan <strong>Telegram</strong> lengkap dengan hook dan tagar.
               </p>
             </div>
           </div>
@@ -1374,7 +1497,7 @@ export const AIContentStudioView: React.FC = () => {
                 </div>
                 <h4 className="text-sm font-bold text-navy-900 mb-1">Siap Membuat Konten Otomatis</h4>
                 <p className="text-xs max-w-sm text-slate-500 leading-relaxed">
-                  Masukkan tautan URL web atau unggah video di samping untuk menghasilkan hook viral, intisari materi, dan paket postingan multi-platform.
+                  Masukkan tautan URL web atau unggah video di samping untuk menghasilkan hook viral, intisari materi, dan paket postingan untuk 6 platform sosial media.
                 </p>
               </div>
             ) : (
@@ -1384,11 +1507,11 @@ export const AIContentStudioView: React.FC = () => {
                   <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-slate-100">
                     <div className="flex items-center gap-2">
                       <span className="text-xs font-bold text-navy-900">
-                        {autoGenResult.source_type === 'video' ? '🎬 Analisis Video' : '🌐 Ringkasan Artikel'}
+                        {autoGenResult.filename ? '🎬 Analisis Video' : '🌐 Ringkasan Artikel'}
                       </span>
-                      {autoGenResult.video_duration_seconds ? (
+                      {autoGenResult.duration_seconds ? (
                         <span className="text-[10px] bg-slate-100 text-slate-600 px-2 py-0.5 rounded-full font-mono">
-                          {autoGenResult.video_duration_seconds}s
+                          {autoGenResult.duration_seconds}s
                         </span>
                       ) : null}
                     </div>
@@ -1400,190 +1523,126 @@ export const AIContentStudioView: React.FC = () => {
                         </span>
                       ) : (
                         <span className="text-[10px] font-bold px-2.5 py-0.5 rounded-full bg-slate-100 text-slate-600">
-                          Biaya: {autoGenResult.cost || 0} Kredit
+                          Biaya: {autoGenResult.credits_used || 0} Kredit
                         </span>
+                      )}
+                      {onSendToComposer && Array.isArray(autoGenResult.social_posts) && autoGenResult.social_posts.length > 0 && (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            handleSendPostsToComposer(
+                              autoGenResult.social_posts,
+                              autoGenResult.page_title || autoGenResult.filename || 'Konten Auto AI',
+                              autoGenResult.summary || autoGenResult.video_summary,
+                              autoGenResult.trending_hashtags
+                            )
+                          }
+                          className="text-[11px] font-bold px-3 py-1.5 rounded-xl gradient-ai-bg text-white hover:opacity-95 transition flex items-center gap-1.5"
+                        >
+                          <Share2 className="w-3.5 h-3.5" />
+                          Kirim Semua ({autoGenResult.social_posts.length} Sosmed) ke Composer
+                        </button>
                       )}
                     </div>
                   </div>
 
-                  {autoGenResult.article_title && (
+                  {(autoGenResult.page_title || autoGenResult.filename) && (
                     <h4 className="text-sm font-extrabold text-navy-900">
-                      {autoGenResult.article_title}
+                      {autoGenResult.page_title || autoGenResult.filename}
                     </h4>
                   )}
 
                   <p className="text-xs text-slate-600 leading-relaxed bg-slate-50 p-3 rounded-xl border border-slate-100">
-                    {autoGenResult.article_summary || autoGenResult.video_summary}
+                    {autoGenResult.summary || autoGenResult.video_summary}
                   </p>
+
+                  {Array.isArray(autoGenResult.key_takeaways) && autoGenResult.key_takeaways.length > 0 && (
+                    <ul className="space-y-1 text-xs text-slate-700 list-disc pl-5">
+                      {autoGenResult.key_takeaways.map((pt: string, idx: number) => (
+                        <li key={idx}>{pt}</li>
+                      ))}
+                    </ul>
+                  )}
                 </div>
 
-                {/* Viral Hooks */}
-                {autoGenResult.viral_hooks && autoGenResult.viral_hooks.length > 0 && (
-                  <div className="bg-white p-5 rounded-2xl border border-slate-200 shadow-sm space-y-3">
+                {/* Viral Hook */}
+                {autoGenResult.viral_hook && (
+                  <div className="bg-white p-5 rounded-2xl border border-slate-200 shadow-sm space-y-2">
                     <div className="flex items-center gap-2 text-rose-600 font-bold text-xs uppercase tracking-wider">
                       <Flame className="w-4 h-4" />
-                      <span>3-Second Viral Hooks</span>
+                      <span>3-Second Viral Hook</span>
                     </div>
-                    <div className="space-y-2">
-                      {autoGenResult.viral_hooks.map((hook: string, hIdx: number) => (
-                        <div
-                          key={hIdx}
-                          className="flex items-center justify-between gap-3 p-3 rounded-xl bg-rose-50/50 border border-rose-100 text-xs font-semibold text-rose-950"
-                        >
-                          <span className="leading-snug">"{hook}"</span>
-                          <button
-                            onClick={() => handleCopyText(hook, 200 + hIdx)}
-                            className="shrink-0 text-[11px] font-bold text-rose-700 hover:text-rose-900 flex items-center gap-1"
-                          >
-                            <Copy className="w-3.5 h-3.5" />
-                            <span>{copiedIndex === 200 + hIdx ? 'Tersalin' : 'Salin'}</span>
-                          </button>
-                        </div>
-                      ))}
+                    <div className="flex items-center justify-between gap-3 p-3 rounded-xl bg-rose-50/50 border border-rose-100 text-xs font-semibold text-rose-950">
+                      <span className="leading-snug">"{autoGenResult.viral_hook}"</span>
+                      <button
+                        onClick={() => handleCopyText(autoGenResult.viral_hook, 200)}
+                        className="shrink-0 text-[11px] font-bold text-rose-700 hover:text-rose-900 flex items-center gap-1"
+                      >
+                        <Copy className="w-3.5 h-3.5" />
+                        <span>{copiedIndex === 200 ? 'Tersalin' : 'Salin'}</span>
+                      </button>
                     </div>
                   </div>
                 )}
 
                 {/* Video Timestamps */}
-                {autoGenResult.timestamps && autoGenResult.timestamps.length > 0 && (
+                {Array.isArray(autoGenResult.key_timestamps) && autoGenResult.key_timestamps.length > 0 && (
                   <div className="bg-white p-5 rounded-2xl border border-slate-200 shadow-sm space-y-3">
                     <div className="flex items-center gap-2 text-brand-600 font-bold text-xs uppercase tracking-wider">
                       <Clock className="w-4 h-4" />
                       <span>Penanda Waktu &amp; Poin Penting (Timestamps)</span>
                     </div>
                     <div className="divide-y divide-slate-100">
-                      {autoGenResult.timestamps.map((ts: any, tIdx: number) => (
+                      {autoGenResult.key_timestamps.map((ts: any, tIdx: number) => (
                         <div key={tIdx} className="py-2 flex items-center gap-3 text-xs">
                           <span className="font-mono font-bold text-brand-600 bg-brand-50 px-2 py-0.5 rounded text-[11px]">
-                            {ts.time}
+                            {ts.timestamp}
                           </span>
-                          <span className="text-slate-700">{ts.description}</span>
+                          <span className="text-slate-700">{ts.topic}</span>
                         </div>
                       ))}
                     </div>
                   </div>
                 )}
 
-                {/* Multi-Platform Posts */}
-                {autoGenResult.generated_posts && (
+                {/* Multi-Platform Posts (All 6 Social Media Platforms) */}
+                {Array.isArray(autoGenResult.social_posts) && autoGenResult.social_posts.length > 0 && (
                   <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                    {/* Instagram */}
-                    {autoGenResult.generated_posts.instagram && (
-                      <div className="bg-white p-4 rounded-2xl border border-slate-200 shadow-sm flex flex-col justify-between space-y-3">
-                        <div className="space-y-2">
-                          <div className="flex items-center justify-between">
-                            <span className="text-xs font-bold text-pink-600 flex items-center gap-1.5">
-                              📸 Instagram Post
-                            </span>
-                          </div>
-                          <p className="text-xs text-slate-700 whitespace-pre-line leading-relaxed max-h-48 overflow-y-auto p-2 bg-slate-50 rounded-xl">
-                            {autoGenResult.generated_posts.instagram.caption}
-                          </p>
-                          {autoGenResult.generated_posts.instagram.hashtags && (
-                            <p className="text-[11px] text-pink-600 font-medium">
-                              {autoGenResult.generated_posts.instagram.hashtags.map((h: string) => h.startsWith('#') ? h : `#${h}`).join(' ')}
+                    {autoGenResult.social_posts.map((post: any, pIdx: number) => {
+                      const tagsText = (post.hashtags || []).map((h: string) => h.startsWith('#') ? h : `#${h}`).join(' ');
+                      const fullText = [post.hook, post.caption, tagsText].filter(Boolean).join('\n\n');
+                      return (
+                        <div key={pIdx} className="bg-white p-4 rounded-2xl border border-slate-200 shadow-sm flex flex-col justify-between space-y-3">
+                          <div className="space-y-2">
+                            <div className="flex items-center justify-between">
+                              <span className="text-xs font-bold uppercase tracking-wider px-2.5 py-1 rounded-md bg-navy-900 text-white">
+                                {post.platform}
+                              </span>
+                            </div>
+                            {post.hook && (
+                              <p className="text-xs font-bold text-slate-900 bg-slate-50 px-2.5 py-1.5 rounded-lg border border-slate-100">
+                                {post.hook}
+                              </p>
+                            )}
+                            <p className="text-xs text-slate-700 whitespace-pre-line leading-relaxed max-h-48 overflow-y-auto p-2 bg-slate-50 rounded-xl">
+                              {post.caption}
                             </p>
-                          )}
-                        </div>
-                        <button
-                          onClick={() => {
-                            const full = `${autoGenResult.generated_posts.instagram.caption}\n\n${(autoGenResult.generated_posts.instagram.hashtags || []).map((h: string) => h.startsWith('#') ? h : `#${h}`).join(' ')}`;
-                            handleCopyText(full, 301);
-                          }}
-                          className="w-full py-2 rounded-xl text-xs font-bold border border-pink-200 text-pink-700 hover:bg-pink-50 transition flex items-center justify-center gap-1.5"
-                        >
-                          <Copy className="w-3.5 h-3.5" />
-                          <span>{copiedIndex === 301 ? 'Tersalin!' : 'Salin Post Instagram'}</span>
-                        </button>
-                      </div>
-                    )}
-
-                    {/* TikTok */}
-                    {autoGenResult.generated_posts.tiktok && (
-                      <div className="bg-white p-4 rounded-2xl border border-slate-200 shadow-sm flex flex-col justify-between space-y-3">
-                        <div className="space-y-2">
-                          <div className="flex items-center justify-between">
-                            <span className="text-xs font-bold text-slate-900 flex items-center gap-1.5">
-                              🎵 TikTok Video Caption
-                            </span>
+                            {tagsText && (
+                              <p className="text-[11px] text-brand-600 font-medium">
+                                {tagsText}
+                              </p>
+                            )}
                           </div>
-                          <p className="text-xs text-slate-700 whitespace-pre-line leading-relaxed max-h-48 overflow-y-auto p-2 bg-slate-50 rounded-xl">
-                            {autoGenResult.generated_posts.tiktok.caption}
-                          </p>
-                          {autoGenResult.generated_posts.tiktok.hashtags && (
-                            <p className="text-[11px] text-brand-600 font-medium">
-                              {autoGenResult.generated_posts.tiktok.hashtags.map((h: string) => h.startsWith('#') ? h : `#${h}`).join(' ')}
-                            </p>
-                          )}
+                          <button
+                            onClick={() => handleCopyText(fullText, 300 + pIdx)}
+                            className="w-full py-2 rounded-xl text-xs font-bold border border-slate-200 text-slate-800 hover:bg-slate-50 transition flex items-center justify-center gap-1.5"
+                          >
+                            <Copy className="w-3.5 h-3.5" />
+                            <span>{copiedIndex === 300 + pIdx ? 'Tersalin!' : `Salin Post ${post.platform}`}</span>
+                          </button>
                         </div>
-                        <button
-                          onClick={() => {
-                            const full = `${autoGenResult.generated_posts.tiktok.caption} ${(autoGenResult.generated_posts.tiktok.hashtags || []).map((h: string) => h.startsWith('#') ? h : `#${h}`).join(' ')}`;
-                            handleCopyText(full, 302);
-                          }}
-                          className="w-full py-2 rounded-xl text-xs font-bold border border-slate-300 text-slate-800 hover:bg-slate-50 transition flex items-center justify-center gap-1.5"
-                        >
-                          <Copy className="w-3.5 h-3.5" />
-                          <span>{copiedIndex === 302 ? 'Tersalin!' : 'Salin Caption TikTok'}</span>
-                        </button>
-                      </div>
-                    )}
-
-                    {/* LinkedIn */}
-                    {autoGenResult.generated_posts.linkedin && (
-                      <div className="bg-white p-4 rounded-2xl border border-slate-200 shadow-sm flex flex-col justify-between space-y-3">
-                        <div className="space-y-2">
-                          <div className="flex items-center justify-between">
-                            <span className="text-xs font-bold text-sky-700 flex items-center gap-1.5">
-                              💼 LinkedIn Article / Post
-                            </span>
-                          </div>
-                          <p className="text-xs text-slate-700 whitespace-pre-line leading-relaxed max-h-48 overflow-y-auto p-2 bg-slate-50 rounded-xl">
-                            {autoGenResult.generated_posts.linkedin.post}
-                          </p>
-                          {autoGenResult.generated_posts.linkedin.hashtags && (
-                            <p className="text-[11px] text-sky-700 font-medium">
-                              {autoGenResult.generated_posts.linkedin.hashtags.map((h: string) => h.startsWith('#') ? h : `#${h}`).join(' ')}
-                            </p>
-                          )}
-                        </div>
-                        <button
-                          onClick={() => {
-                            const full = `${autoGenResult.generated_posts.linkedin.post}\n\n${(autoGenResult.generated_posts.linkedin.hashtags || []).map((h: string) => h.startsWith('#') ? h : `#${h}`).join(' ')}`;
-                            handleCopyText(full, 303);
-                          }}
-                          className="w-full py-2 rounded-xl text-xs font-bold border border-sky-200 text-sky-700 hover:bg-sky-50 transition flex items-center justify-center gap-1.5"
-                        >
-                          <Copy className="w-3.5 h-3.5" />
-                          <span>{copiedIndex === 303 ? 'Tersalin!' : 'Salin Post LinkedIn'}</span>
-                        </button>
-                      </div>
-                    )}
-
-                    {/* Telegram */}
-                    {autoGenResult.generated_posts.telegram && (
-                      <div className="bg-white p-4 rounded-2xl border border-slate-200 shadow-sm flex flex-col justify-between space-y-3">
-                        <div className="space-y-2">
-                          <div className="flex items-center justify-between">
-                            <span className="text-xs font-bold text-cyan-600 flex items-center gap-1.5">
-                              ✈️ Telegram Broadcast
-                            </span>
-                          </div>
-                          <p className="text-xs text-slate-700 whitespace-pre-line leading-relaxed max-h-48 overflow-y-auto p-2 bg-slate-50 rounded-xl">
-                            {autoGenResult.generated_posts.telegram.message}
-                          </p>
-                        </div>
-                        <button
-                          onClick={() => {
-                            handleCopyText(autoGenResult.generated_posts.telegram.message, 304);
-                          }}
-                          className="w-full py-2 rounded-xl text-xs font-bold border border-cyan-200 text-cyan-700 hover:bg-cyan-50 transition flex items-center justify-center gap-1.5"
-                        >
-                          <Copy className="w-3.5 h-3.5" />
-                          <span>{copiedIndex === 304 ? 'Tersalin!' : 'Salin Pesan Telegram'}</span>
-                        </button>
-                      </div>
-                    )}
+                      );
+                    })}
                   </div>
                 )}
               </div>

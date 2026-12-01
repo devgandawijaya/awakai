@@ -77,7 +77,7 @@ class MetricsSyncService
             throw new Exception("Social account missing for job {$job->id}");
         }
 
-        $platformCode = strtolower($account->platform?->platform_code ?? 'instagram');
+        $platformCode = strtolower($account->platform?->code ?? 'instagram');
         $adapter = SocialPublisherFactory::make($platformCode);
 
         // Panggil getStatus dari adapter platform resmi
@@ -239,8 +239,9 @@ class MetricsSyncService
                 $avgEngagement = PostMetric::where('social_account_id', $account->id)
                     ->avg('engagement_rate') ?? 0.0;
 
-                // Followers snapshot (bila ada di raw_data akun atau default estimasi)
-                $followers = (int) ($account->meta_data['followers_count'] ?? 1500);
+                // Followers snapshot dari metadata akun resmi (0 jika platform belum menyediakan count)
+                $followers = (int) ($account->meta_data['followers_count'] ?? 0);
+                $following = (int) ($account->meta_data['following_count'] ?? 0);
 
                 SocialAccountMetric::updateOrCreate(
                     [
@@ -250,10 +251,13 @@ class MetricsSyncService
                     [
                         'company_id' => $account->company_id,
                         'followers_count' => $followers,
-                        'following_count' => (int) ($account->meta_data['following_count'] ?? 350),
+                        'following_count' => $following,
                         'posts_count' => $postCount,
                         'engagement_rate' => round($avgEngagement, 2),
-                        'raw_data' => ['synced_at' => Carbon::now()->toIso8601String()],
+                        'raw_data' => [
+                            'synced_at' => Carbon::now()->toIso8601String(),
+                            'has_followers_metadata' => isset($account->meta_data['followers_count']),
+                        ],
                     ]
                 );
             } catch (Exception $e) {

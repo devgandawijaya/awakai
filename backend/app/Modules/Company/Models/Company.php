@@ -31,6 +31,11 @@ class Company extends Model
         'custom_ai_enabled' => 'boolean',
     ];
 
+    protected $hidden = [
+        'custom_gemini_key',
+        'custom_openai_key',
+    ];
+
     public function setCustomApiKey(string $provider, ?string $key): self
     {
         $encrypted = $key ? \Illuminate\Support\Facades\Crypt::encryptString($key) : null;

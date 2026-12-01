@@ -22,9 +22,16 @@ class QuotaEnforcementService
     public function getActivePlan(string $companyId): Plan
     {
         $subscription = Subscription::where('company_id', $companyId)
-            ->whereIn('status', ['active', 'trialing'])
+            ->where(function ($q) {
+                $q->where('status', 'active')
+                  ->orWhere(function ($q2) {
+                      $q2->where('status', 'trialing')
+                         ->whereDoesntHave('invoices', fn($inv) => $inv->where('status', 'pending'));
+                  });
+            })
             ->where('current_period_ends_at', '>=', Carbon::now())
             ->with('plan')
+            ->latest()
             ->first();
 
         if ($subscription && $subscription->plan) {

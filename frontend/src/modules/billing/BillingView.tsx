@@ -171,25 +171,19 @@ export const BillingView: React.FC = () => {
   const handleSimulatePaymentSettlement = async (invoiceNumber: string) => {
     setActionLoading(true);
     try {
-      const grossAmount = checkoutResult ? String(Math.round(checkoutResult.amount)) : '387390';
-      
-      await api.post('/billing/webhook/midtrans', {
-        order_id: invoiceNumber,
-        status_code: '200',
-        gross_amount: grossAmount,
-        signature_key: 'sandbox_test_direct_signature', // Adapter will accept or use test endpoint
-        transaction_status: 'settlement',
-        payment_type: 'qris',
+      const res = await api.post('/billing/sandbox-confirm', {
+        invoice_number: invoiceNumber,
       });
 
-      setToastMessage(`Invoice ${invoiceNumber} berhasil dilunasi! Paket langganan Anda telah aktif.`);
-      setSelectedPlanForCheckout(null);
-      setCheckoutResult(null);
+      if (res.data.success) {
+        setToastMessage(`Invoice ${invoiceNumber} berhasil dilunasi! Paket langganan Anda telah aktif.`);
+        setSelectedPlanForCheckout(null);
+        setCheckoutResult(null);
+        fetchBillingOverview();
+      }
+    } catch (err: any) {
+      alert(err.response?.data?.message || 'Gagal menjalankan simulasi pembayaran sandbox.');
       fetchBillingOverview();
-    } catch {
-      // Refresh to check status
-      fetchBillingOverview();
-      setSelectedPlanForCheckout(null);
     } finally {
       setActionLoading(false);
     }
@@ -587,6 +581,14 @@ export const BillingView: React.FC = () => {
                         <span className="px-2.5 py-1 rounded-full text-[10px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
                           Lunas
                         </span>
+                      ) : inv.status === 'failed' || inv.status === 'expired' ? (
+                        <span className="px-2.5 py-1 rounded-full text-[10px] font-bold bg-rose-50 text-rose-700 border border-rose-200">
+                          {inv.status === 'expired' ? 'Kedaluwarsa' : 'Gagal'}
+                        </span>
+                      ) : inv.status === 'refunded' ? (
+                        <span className="px-2.5 py-1 rounded-full text-[10px] font-bold bg-slate-100 text-slate-600 border border-slate-200">
+                          Refund
+                        </span>
                       ) : (
                         <span className="px-2.5 py-1 rounded-full text-[10px] font-bold bg-amber-50 text-amber-700 border border-amber-200">
                           Menunggu
@@ -599,7 +601,7 @@ export const BillingView: React.FC = () => {
                         className="px-2.5 py-1 rounded-lg border border-slate-200 hover:bg-slate-100 text-slate-700 text-[11px] font-semibold transition-all inline-flex items-center gap-1"
                       >
                         <Download className="w-3 h-3" />
-                        <span>Unduh PDF</span>
+                        <span>Unduh Invoice (.html)</span>
                       </button>
                     </td>
                   </tr>
@@ -656,17 +658,19 @@ export const BillingView: React.FC = () => {
                   </a>
                 )}
 
-                {/* Sandbox settlement button for development */}
-                <div className="pt-4 border-t border-slate-100">
-                  <span className="text-[11px] text-slate-400 block mb-2">Simulasi Pengujian Lokal Sandbox:</span>
-                  <button
-                    onClick={() => handleSimulatePaymentSettlement(checkoutResult.invoice_number)}
-                    disabled={actionLoading}
-                    className="w-full py-2.5 rounded-xl border border-emerald-300 bg-emerald-50 hover:bg-emerald-100 text-emerald-800 text-xs font-bold transition-all"
-                  >
-                    Simulasikan Pembayaran Lunas (Webhook Settlement)
-                  </button>
-                </div>
+                {/* Sandbox settlement button strictly gated for dev */}
+                {import.meta.env.DEV && (
+                  <div className="pt-4 border-t border-slate-100">
+                    <span className="text-[11px] text-slate-400 block mb-2">Simulasi Pengujian Lokal Sandbox:</span>
+                    <button
+                      onClick={() => handleSimulatePaymentSettlement(checkoutResult.invoice_number)}
+                      disabled={actionLoading}
+                      className="w-full py-2.5 rounded-xl border border-emerald-300 bg-emerald-50 hover:bg-emerald-100 text-emerald-800 text-xs font-bold transition-all"
+                    >
+                      Simulasikan Pembayaran Lunas (Webhook Settlement)
+                    </button>
+                  </div>
+                )}
               </div>
             ) : (
               <form onSubmit={handleProcessCheckout} className="space-y-4 my-5">

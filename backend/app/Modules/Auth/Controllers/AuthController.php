@@ -22,7 +22,11 @@ class AuthController extends Controller
      */
     public function register(RegisterRequest $request): JsonResponse
     {
-        $result = $this->authService->register($request->validated());
+        $payload = $request->validated();
+        $payload['ip_address'] = $request->ip();
+        $payload['user_agent'] = $request->userAgent();
+
+        $result = $this->authService->register($payload);
 
         return ApiResponse::success(
             data: $result,
@@ -74,6 +78,7 @@ class AuthController extends Controller
     public function me(Request $request): JsonResponse
     {
         $user = $request->user();
+        $companies = $this->authService->getUserCompanies($user);
 
         return ApiResponse::success(
             data: [
@@ -82,6 +87,7 @@ class AuthController extends Controller
                 'email' => $user->email,
                 'avatar_url' => $user->avatar_url,
                 'is_super_admin' => $user->isSuperAdmin(),
+                'companies' => $companies,
             ],
             message: 'Data profil pengguna berhasil dimuat.',
             statusCode: 200
@@ -89,11 +95,21 @@ class AuthController extends Controller
     }
 
     /**
-     * Logout dan cabut token aktif.
+     * Logout dan cabut token aktif beserta sesi terkait.
      */
     public function logout(Request $request): JsonResponse
     {
-        $request->user()->currentAccessToken()->delete();
+        $user = $request->user();
+        $currentToken = $user->currentAccessToken();
+
+        if ($currentToken) {
+            if (!empty($currentToken->token)) {
+                \App\Modules\Auth\Models\UserSession::where('user_id', $user->id)
+                    ->where('token_hash', $currentToken->token)
+                    ->delete();
+            }
+            $currentToken->delete();
+        }
 
         return ApiResponse::success(
             data: null,
@@ -237,6 +253,8 @@ class AuthController extends Controller
             'custom_ai_enabled' => ['required', 'boolean'],
             'gemini_api_key' => ['nullable', 'string', 'max:255'],
             'openai_api_key' => ['nullable', 'string', 'max:255'],
+            'gemini_key' => ['nullable', 'string', 'max:255'],
+            'openai_key' => ['nullable', 'string', 'max:255'],
         ]);
 
         $companyId = app('current_company_id');
@@ -244,20 +262,44 @@ class AuthController extends Controller
 
         $company->custom_ai_enabled = (bool) $request->input('custom_ai_enabled');
 
-        if ($request->has('gemini_api_key')) {
-            $company->setCustomApiKey('gemini', $request->input('gemini_api_key'));
+        $rawPayload = json_decode($request->getContent(), true);
+        $isRawJson = is_array($rawPayload);
+
+        if ($request->has('gemini_api_key') || $request->has('gemini_key')) {
+            $rawGemini = $isRawJson ? ($rawPayload['gemini_api_key'] ?? $rawPayload['gemini_key'] ?? null) : null;
+            if (!($isRawJson && $rawGemini === '')) {
+                $company->setCustomApiKey('gemini', $request->input('gemini_api_key') ?? $request->input('gemini_key'));
+            }
         }
 
-        if ($request->has('openai_api_key')) {
-            $company->setCustomApiKey('openai', $request->input('openai_api_key'));
+        if ($request->has('openai_api_key') || $request->has('openai_key')) {
+            $rawOpenai = $isRawJson ? ($rawPayload['openai_api_key'] ?? $rawPayload['openai_key'] ?? null) : null;
+            if (!($isRawJson && $rawOpenai === '')) {
+                $company->setCustomApiKey('openai', $request->input('openai_api_key') ?? $request->input('openai_key'));
+            }
         }
 
         $company->save();
 
+        \App\Modules\Company\Services\CompanyService::recordAudit(
+            companyId: $companyId,
+            actorUserId: $request->user()?->id,
+            action: 'company.ai_settings_updated',
+            targetEntity: 'company',
+            targetId: $companyId,
+            oldValues: null,
+            newValues: ['custom_ai_enabled' => (bool) $company->custom_ai_enabled]
+        );
+
+        $geminiKey = $company->getCustomApiKey('gemini');
+        $openaiKey = $company->getCustomApiKey('openai');
+
         return ApiResponse::success([
-            'custom_ai_enabled' => $company->custom_ai_enabled,
-            'has_gemini_key' => !empty($company->getCustomApiKey('gemini')),
-            'has_openai_key' => !empty($company->getCustomApiKey('openai')),
+            'custom_ai_enabled' => (bool) $company->custom_ai_enabled,
+            'has_gemini_key' => !empty($geminiKey),
+            'gemini_key_masked' => !empty($geminiKey) ? substr($geminiKey, 0, 6) . '...' . substr($geminiKey, -4) : null,
+            'has_openai_key' => !empty($openaiKey),
+            'openai_key_masked' => !empty($openaiKey) ? substr($openaiKey, 0, 6) . '...' . substr($openaiKey, -4) : null,
         ], 'Pengaturan API Key AI kustom workspace berhasil disimpan.');
     }
 }

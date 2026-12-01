@@ -29,7 +29,7 @@ import api from '../services/api';
 interface DashboardLayoutProps {
   children: React.ReactNode;
   activeTab: string;
-  onSelectTab: (tab: string) => void;
+  onSelectTab: (tab: string, postId?: string) => void;
   onLogout: () => void;
 }
 
@@ -44,25 +44,33 @@ export const DashboardLayout: React.FC<DashboardLayoutProps> = ({
   const [isSidebarOpen, setIsSidebarOpen] = useState(false);
   const [isCompanyDropdownOpen, setIsCompanyDropdownOpen] = useState(false);
 
-  const isSuperAdmin = user?.is_super_admin || user?.email === 'superadmin@awakai.com';
+  const isSuperAdmin = Boolean(user?.is_super_admin);
+  const perms = activeCompany?.permissions;
+  const hasPerm = (perm?: string) => {
+    if (!perm || isSuperAdmin) return true;
+    if (!perms || perms.length === 0) return false;
+    return perms.includes('*') || perms.includes(perm);
+  };
 
-  const navigationItems = [
+  const allNavigationItems = [
     { key: 'overview', label: 'Ringkasan', icon: LayoutDashboard },
-    { key: 'composer', label: 'Tulis Konten', icon: PenSquare },
-    { key: 'approvals', label: 'Persetujuan Konten', icon: CheckSquare },
-    { key: 'ai', label: 'AI Content Studio', icon: Sparkles },
-    { key: 'calendar', label: 'Kalender Konten', icon: Calendar },
-    { key: 'publishing', label: 'Monitor Antrean', icon: Activity },
-    { key: 'media', label: 'Pustaka Media', icon: ImageIcon },
-    { key: 'social', label: 'Akun Terhubung', icon: Share2 },
-    { key: 'analytics', label: 'Analitik & Laporan', icon: BarChart3 },
-    { key: 'team', label: 'Anggota Tim & RBAC', icon: Users },
-    { key: 'billing', label: 'Langganan & Kuota', icon: CreditCard },
-    { key: 'helpdesk', label: 'Pusat Bantuan', icon: LifeBuoy },
-    { key: 'settings', label: 'Pengaturan Brand', icon: Settings },
+    { key: 'composer', label: 'Tulis Konten', icon: PenSquare, perm: 'content.create' },
+    { key: 'approvals', label: 'Persetujuan Konten', icon: CheckSquare, perm: 'approval.view' },
+    { key: 'ai', label: 'AI Content Studio', icon: Sparkles, perm: 'ai.generate_text' },
+    { key: 'calendar', label: 'Kalender Konten', icon: Calendar, perm: 'publishing.view_calendar' },
+    { key: 'publishing', label: 'Monitor Antrean', icon: Activity, perm: 'publishing.view_logs' },
+    { key: 'media', label: 'Pustaka Media', icon: ImageIcon, perm: 'media.view' },
+    { key: 'social', label: 'Akun Terhubung', icon: Share2, perm: 'social.view' },
+    { key: 'analytics', label: 'Analitik & Laporan', icon: BarChart3, perm: 'analytics.view' },
+    { key: 'team', label: 'Anggota Tim & RBAC', icon: Users, perm: 'team.view' },
+    { key: 'billing', label: 'Langganan & Kuota', icon: CreditCard, perm: 'company.manage_billing' },
+    { key: 'helpdesk', label: 'Pusat Bantuan', icon: LifeBuoy, perm: 'support.view_ticket' },
+    { key: 'settings', label: 'Pengaturan Brand', icon: Settings, perm: 'brand.view' },
     { key: 'workspace-settings', label: 'Pengaturan Akun', icon: Building2 },
     ...(isSuperAdmin ? [{ key: 'admin', label: 'Super Admin', icon: ShieldAlert }] : []),
   ];
+
+  const navigationItems = allNavigationItems.filter((item) => hasPerm(item.perm));
 
   const handleSwitchCompany = async (companyId: string) => {
     try {
@@ -194,17 +202,33 @@ export const DashboardLayout: React.FC<DashboardLayoutProps> = ({
 
         {/* AI Credit Widget */}
         <div className="p-4 mx-3 mb-3 bg-gradient-to-br from-brand-900/50 to-navy-800 rounded-xl border border-brand-500/30">
-          <div className="flex items-center justify-between text-xs text-brand-300 font-semibold mb-1">
-            <span className="flex items-center space-x-1">
-              <Coins className="w-3.5 h-3.5 text-amber-400" />
-              <span>Kredit AI</span>
-            </span>
-            <span className="text-white font-bold">{quota?.ai_credit_balance?.toLocaleString('id-ID') ?? 10000}</span>
-          </div>
-          <div className="w-full bg-navy-950 rounded-full h-1.5 overflow-hidden">
-            <div className="bg-gradient-to-r from-brand-500 to-amber-400 h-1.5 rounded-full w-3/4" />
-          </div>
-          <span className="block text-[10px] text-slate-400 mt-1.5 text-right">Tersisa 75% bulan ini</span>
+          {(() => {
+            const balance = quota?.ai_credit_balance ?? 0;
+            const allowance = quota?.monthly_ai_credits || Math.max(balance, 1);
+            const pct = Math.max(0, Math.min(100, Math.round((balance / allowance) * 100)));
+            return (
+              <>
+                <div className="flex items-center justify-between text-xs text-brand-300 font-semibold mb-1">
+                  <span className="flex items-center space-x-1">
+                    <Coins className="w-3.5 h-3.5 text-amber-400" />
+                    <span>Kredit AI</span>
+                  </span>
+                  <span className="text-white font-bold">
+                    {quota ? balance.toLocaleString('id-ID') : '...'}
+                  </span>
+                </div>
+                <div className="w-full bg-navy-950 rounded-full h-1.5 overflow-hidden">
+                  <div
+                    className="bg-gradient-to-r from-brand-500 to-amber-400 h-1.5 rounded-full transition-all"
+                    style={{ width: `${pct}%` }}
+                  />
+                </div>
+                <span className="block text-[10px] text-slate-400 mt-1.5 text-right">
+                  {quota ? `${pct}% tersisa (${quota.plan_name || 'Paket Aktif'})` : 'Memuat kuota...'}
+                </span>
+              </>
+            );
+          })()}
         </div>
 
         {/* User Footer & Logout */}

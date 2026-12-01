@@ -78,18 +78,18 @@ Route::prefix('v1')->group(function () {
             // Company & Quota Management
             Route::prefix('company')->group(function () {
                 Route::get('/profile', [CompanyController::class, 'profile']);
-                Route::put('/profile', [CompanyController::class, 'update']);
-                Route::get('/audit-logs', [CompanyController::class, 'auditLogs']);
+                Route::put('/profile', [CompanyController::class, 'update'])->middleware('role.permission:company.update');
+                Route::get('/audit-logs', [CompanyController::class, 'auditLogs'])->middleware('role.permission:company.view_audit_logs');
                 Route::get('/ai-settings', [AuthController::class, 'getAiSettings']);
-                Route::put('/ai-settings', [AuthController::class, 'updateAiSettings']);
+                Route::put('/ai-settings', [AuthController::class, 'updateAiSettings'])->middleware('role.permission:company.update');
             });
 
             // Team & Member Management (RBAC)
             Route::prefix('team')->group(function () {
                 Route::get('/members', [TeamController::class, 'index']);
-                Route::post('/members/invite', [TeamController::class, 'invite']);
-                Route::put('/members/{userId}/role', [TeamController::class, 'updateRole']);
-                Route::delete('/members/{userId}', [TeamController::class, 'remove']);
+                Route::post('/members/invite', [TeamController::class, 'invite'])->middleware('role.permission:team.invite');
+                Route::put('/members/{userId}/role', [TeamController::class, 'updateRole'])->middleware('role.permission:team.update_role');
+                Route::delete('/members/{userId}', [TeamController::class, 'remove'])->middleware('role.permission:team.remove_member');
                 Route::get('/roles', [TeamController::class, 'roles']);
             });
 
@@ -115,8 +115,10 @@ Route::prefix('v1')->group(function () {
                 Route::get('/posts', [ContentPostController::class, 'index']);
                 Route::post('/posts', [ContentPostController::class, 'store']);
                 Route::get('/posts/{id}', [ContentPostController::class, 'show']);
+                Route::put('/posts/{id}', [ContentPostController::class, 'update']);
                 Route::delete('/posts/{id}', [ContentPostController::class, 'destroy']);
                 Route::post('/posts/{id}/submit-approval', [ApprovalController::class, 'submitApproval']);
+                Route::post('/posts/{id}/approve', [ContentPostController::class, 'approve']);
                 Route::post('/posts/{id}/review', [ApprovalController::class, 'review']);
                 Route::get('/posts/{id}/timeline', [ApprovalController::class, 'timeline']);
                 Route::get('/posts/{id}/comments', [ApprovalController::class, 'getComments']);
@@ -134,6 +136,7 @@ Route::prefix('v1')->group(function () {
 
             // Social Media Integration Engine (Phase 3)
             Route::prefix('social')->group(function () {
+                Route::get('/platforms', [SocialAccountController::class, 'platforms']);
                 Route::get('/oauth/{platform}/redirect', [SocialOAuthController::class, 'redirect']);
                 Route::get('/accounts', [SocialAccountController::class, 'index']);
                 Route::post('/accounts/telegram', [SocialAccountController::class, 'connectTelegram'])->middleware('tenant.quota:social_accounts');
@@ -178,16 +181,16 @@ Route::prefix('v1')->group(function () {
 
             // Analytics & Reporting Engine (Phase 7)
             Route::prefix('analytics')->group(function () {
-                Route::get('/overview', [AnalyticsController::class, 'overview']);
-                Route::get('/platforms', [AnalyticsController::class, 'platforms']);
-                Route::get('/time-series', [AnalyticsController::class, 'timeSeries']);
-                Route::get('/top-posts', [AnalyticsController::class, 'topPosts']);
-                Route::get('/reports', [AnalyticsController::class, 'reports']);
-                Route::post('/reports/generate', [AnalyticsController::class, 'generateReport']);
-                Route::get('/reports/{id}/download', [AnalyticsController::class, 'downloadReport']);
-                Route::post('/export/pdf', [AnalyticsController::class, 'exportPdf']);
-                Route::post('/export/excel', [AnalyticsController::class, 'exportExcel']);
-                Route::post('/sync-now', [AnalyticsController::class, 'syncNow']);
+                Route::get('/overview', [AnalyticsController::class, 'overview'])->middleware('role.permission:analytics.view');
+                Route::get('/platforms', [AnalyticsController::class, 'platforms'])->middleware('role.permission:analytics.view');
+                Route::get('/time-series', [AnalyticsController::class, 'timeSeries'])->middleware('role.permission:analytics.view');
+                Route::get('/top-posts', [AnalyticsController::class, 'topPosts'])->middleware('role.permission:analytics.view');
+                Route::get('/reports', [AnalyticsController::class, 'reports'])->middleware('role.permission:analytics.view');
+                Route::post('/reports/generate', [AnalyticsController::class, 'generateReport'])->middleware('role.permission:analytics.export');
+                Route::get('/reports/{id}/download', [AnalyticsController::class, 'downloadReport'])->middleware('role.permission:analytics.export');
+                Route::post('/export/pdf', [AnalyticsController::class, 'exportPdf'])->middleware('role.permission:analytics.export');
+                Route::post('/export/excel', [AnalyticsController::class, 'exportExcel'])->middleware('role.permission:analytics.export');
+                Route::post('/sync-now', [AnalyticsController::class, 'syncNow'])->middleware('role.permission:analytics.view');
             });
 
             // SaaS Subscription, Quota & Billing Engine (Phase 8)
@@ -195,6 +198,7 @@ Route::prefix('v1')->group(function () {
                 Route::get('/plans', [BillingController::class, 'plans']);
                 Route::get('/subscription', [BillingController::class, 'subscription']);
                 Route::post('/checkout', [BillingController::class, 'checkout']);
+                Route::post('/sandbox-confirm', [BillingController::class, 'sandboxConfirm']);
                 Route::post('/cancel', [BillingController::class, 'cancel']);
                 Route::get('/invoices', [BillingController::class, 'invoices']);
                 Route::get('/invoices/{id}/download', [BillingController::class, 'downloadInvoice']);

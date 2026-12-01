@@ -8,6 +8,7 @@ use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Routing\Controller;
 use Illuminate\Support\Facades\App;
+use Illuminate\Validation\Rule;
 
 class CalendarController extends Controller
 {
@@ -17,13 +18,13 @@ class CalendarController extends Controller
 
     public function events(Request $request): JsonResponse
     {
+        $companyId = App::make('current_company_id');
+
         $request->validate([
             'start_date' => ['required', 'date'],
             'end_date' => ['required', 'date', 'after_or_equal:start_date'],
-            'brand_id' => ['nullable', 'uuid', 'exists:brands,id'],
+            'brand_id' => ['nullable', 'uuid', Rule::exists('brands', 'id')->where('company_id', $companyId)],
         ]);
-
-        $companyId = App::make('current_company_id');
         $events = $this->calendarService->getCalendarEvents(
             companyId: $companyId,
             startDate: $request->input('start_date'),

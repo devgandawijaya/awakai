@@ -29,7 +29,9 @@ api.interceptors.response.use(
   (error) => {
     if (error.response?.status === 401) {
       localStorage.removeItem('auth_token');
+      localStorage.removeItem('auth_companies');
       localStorage.removeItem('active_company_id');
+      localStorage.removeItem('active_company');
       window.dispatchEvent(new Event('auth:unauthorized'));
     }
     return Promise.reject(error);

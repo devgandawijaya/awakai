@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { KeyRound, Mail, Lock, CheckCircle2, AlertCircle, Loader2, X } from 'lucide-react';
 import api from '../../services/api';
 
@@ -20,6 +20,17 @@ export const ForgotPasswordModal: React.FC<ForgotPasswordModalProps> = ({
   const [passwordConfirmation, setPasswordConfirmation] = useState('');
   const [isLoading, setIsLoading] = useState(false);
   const [feedback, setFeedback] = useState<{ type: 'success' | 'error'; message: string } | null>(null);
+
+  useEffect(() => {
+    if (isOpen) {
+      setEmail(initialEmail);
+      setStep('request');
+      setToken('');
+      setPassword('');
+      setPasswordConfirmation('');
+      setFeedback(null);
+    }
+  }, [isOpen, initialEmail]);
 
   if (!isOpen) return null;
 

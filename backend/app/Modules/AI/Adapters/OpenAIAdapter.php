@@ -17,6 +17,11 @@ class OpenAIAdapter implements AIProviderInterface
 
     public function generateText(AIPromptPayloadDTO $payload): AITextResultDTO
     {
+        // Multimodal inlineMedia (audio/video) is handled by Gemini multimodal adapter
+        if (!empty($payload->inlineMedia)) {
+            return $this->delegateToGemini($payload);
+        }
+
         $isByok = false;
         $apiKey = null;
 
@@ -32,10 +37,15 @@ class OpenAIAdapter implements AIProviderInterface
             }
         }
 
-        // 2. Fallback to platform master key from database or .env
+        // 2. Fallback to active platform master key from database or .env
         if (empty($apiKey)) {
-            $provider = AiProvider::where('name', 'openai')->first();
-            $apiKey = $provider?->getApiKey() ?? config('services.openai.api_key', env('OPENAI_API_KEY'));
+            $provider = AiProvider::where('name', 'openai')->where('is_active', true)->first();
+            $dbKey = $provider?->getApiKey();
+            if (!empty($dbKey) && !str_contains($dbKey, 'mock') && !str_contains($dbKey, 'demo')) {
+                $apiKey = $dbKey;
+            } else {
+                $apiKey = config('services.openai.api_key', env('OPENAI_API_KEY'));
+            }
         }
 
         $model = $payload->modelCode ?: 'gpt-4o-mini';
@@ -46,8 +56,7 @@ class OpenAIAdapter implements AIProviderInterface
         if ($isTesting) {
             $apiKey = $apiKey ?: 'test-openai-key';
         } elseif (empty($apiKey) || str_contains($apiKey, 'mock') || str_contains($apiKey, 'demo')) {
-            $geminiAdapter = new GeminiAIAdapter();
-            return $geminiAdapter->generateText($payload);
+            return $this->delegateToGemini($payload);
         }
 
         $endpoint = "{$this->baseUrl}/chat/completions";
@@ -84,9 +93,11 @@ class OpenAIAdapter implements AIProviderInterface
 
             if (!$response->successful()) {
                 $errorMsg = $response->json('error.message', 'OpenAI API call failed.');
+                if ($isByok) {
+                    return AITextResultDTO::failure("BYOK OpenAI API Error [{$response->status()}]: {$errorMsg}", $model);
+                }
                 Log::warning("OpenAI API returned error [{$response->status()}]: {$errorMsg}. Using fallback.");
-                $geminiAdapter = new GeminiAIAdapter();
-                return $geminiAdapter->generateText($payload);
+                return $this->delegateToGemini($payload);
             }
 
             $data = $response->json();
@@ -117,10 +128,28 @@ class OpenAIAdapter implements AIProviderInterface
                 isByok: $isByok
             );
         } catch (Exception $e) {
+            if ($isByok) {
+                return AITextResultDTO::failure("BYOK OpenAI API Exception: {$e->getMessage()}", $model);
+            }
             Log::warning("OpenAI AI Exception: {$e->getMessage()}. Using fallback.");
-            $geminiAdapter = new GeminiAIAdapter();
-            return $geminiAdapter->generateText($payload);
+            return $this->delegateToGemini($payload);
         }
+    }
+
+    protected function delegateToGemini(AIPromptPayloadDTO $payload): AITextResultDTO
+    {
+        $geminiPayload = new AIPromptPayloadDTO(
+            systemInstruction: $payload->systemInstruction,
+            userPrompt: $payload->userPrompt,
+            modelCode: 'gemini-2.0-flash',
+            temperature: $payload->temperature,
+            maxTokens: $payload->maxTokens,
+            requireJson: $payload->requireJson,
+            companyId: $payload->companyId,
+            inlineMedia: $payload->inlineMedia
+        );
+
+        return (new GeminiAIAdapter())->generateText($geminiPayload);
     }
 
     public function calculateCost(int $promptTokens, int $completionTokens, string $model): int

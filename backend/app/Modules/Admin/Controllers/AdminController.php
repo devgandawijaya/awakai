@@ -84,8 +84,8 @@ class AdminController
         return ApiResponse::success([
             'platform' => $platform,
             'client_id' => $cred->client_id,
-            'app_name' => $cred->app_name,
-            'is_active' => $cred->is_active,
+            'redirect_url' => $cred->redirect_url,
+            'environment' => $cred->environment,
         ], "Kredensial master OAuth [{$platform}] berhasil diperbarui.");
     }
 

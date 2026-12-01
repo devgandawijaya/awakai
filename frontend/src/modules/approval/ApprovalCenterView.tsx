@@ -26,13 +26,20 @@ interface ContentApproval {
   post?: {
     id: string;
     title?: string;
-    caption: string;
+    master_caption?: string;
+    caption?: string;
+    master_hashtags?: string[];
     hashtags?: string[];
     scheduled_at?: string;
     created_at: string;
     brand?: {
       id: string;
       name: string;
+    };
+    author?: {
+      id: string;
+      name: string;
+      email: string;
     };
     creator?: {
       id: string;
@@ -41,19 +48,20 @@ interface ContentApproval {
     };
     variants?: Array<{
       id: string;
+      platform_caption?: string;
       custom_caption?: string;
       platform?: {
         code: string;
         name: string;
       };
     }>;
-    post_media?: Array<{
-      asset?: {
-        id: string;
-        original_url: string;
-        processed_url?: string;
-        mime_type: string;
-      };
+    media_assets?: Array<{
+      id: string;
+      original_filename?: string;
+      original_file_url?: string;
+      processed_file_url?: string;
+      thumbnail_url?: string;
+      mime_type: string;
     }>;
   };
   histories?: Array<{
@@ -278,13 +286,13 @@ export const ApprovalCenterView: React.FC = () => {
                   </h3>
 
                   <p className="text-xs text-slate-600 line-clamp-3 leading-relaxed mb-3">
-                    {post?.caption}
+                    {post?.master_caption || post?.caption || 'Tanpa caption'}
                   </p>
 
                   <div className="pt-3 border-t border-slate-100 flex items-center justify-between text-[11px] text-slate-500">
                     <div className="flex items-center gap-1.5">
                       <User className="w-3.5 h-3.5 text-slate-400" />
-                      <span>{post?.creator?.name || 'Kreator'}</span>
+                      <span>{post?.author?.name || post?.creator?.name || 'Kreator'}</span>
                     </div>
                     {post?.scheduled_at && (
                       <div className="flex items-center gap-1 text-brand-700 font-semibold">
@@ -376,41 +384,90 @@ export const ApprovalCenterView: React.FC = () => {
                       Caption Utama
                     </label>
                     <div className="p-4 rounded-xl bg-slate-50 border border-slate-200 text-xs text-navy-900 whitespace-pre-line leading-relaxed">
-                      {selectedApproval.post?.caption}
+                      {selectedApproval.post?.master_caption || selectedApproval.post?.caption || 'Tanpa caption'}
                     </div>
                   </div>
 
                   {/* Hashtags */}
-                  {selectedApproval.post?.hashtags && selectedApproval.post.hashtags.length > 0 && (
+                  {((selectedApproval.post?.master_hashtags || selectedApproval.post?.hashtags || []).length > 0) && (
                     <div>
                       <label className="block text-xs font-bold text-slate-400 uppercase tracking-wider mb-1">
                         Hashtags
                       </label>
                       <p className="text-xs font-mono text-brand-600">
-                        {selectedApproval.post.hashtags.join(' ')}
+                        {(selectedApproval.post?.master_hashtags || selectedApproval.post?.hashtags || []).join(' ')}
                       </p>
                     </div>
                   )}
 
+                  {/* Platform Variants */}
+                  {selectedApproval.post?.variants && selectedApproval.post.variants.length > 0 && (
+                    <div>
+                      <label className="block text-xs font-bold text-slate-400 uppercase tracking-wider mb-1.5">
+                        Varian Platform ({selectedApproval.post.variants.length})
+                      </label>
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                        {selectedApproval.post.variants.map((v) => (
+                          <div key={v.id} className="p-3 rounded-xl bg-slate-50 border border-slate-200 text-xs space-y-1">
+                            <span className="font-bold uppercase text-[10px] text-brand-700 bg-brand-50 px-2 py-0.5 rounded">
+                              {v.platform?.name || v.platform?.code || 'Platform'}
+                            </span>
+                            <p className="text-slate-700 line-clamp-3 whitespace-pre-line">
+                              {v.platform_caption || v.custom_caption || selectedApproval.post?.master_caption}
+                            </p>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+
+                  {/* Media Assets */}
+                  {selectedApproval.post?.media_assets && selectedApproval.post.media_assets.length > 0 && (
+                    <div>
+                      <label className="block text-xs font-bold text-slate-400 uppercase tracking-wider mb-1.5">
+                        Lampiran Media ({selectedApproval.post.media_assets.length})
+                      </label>
+                      <div className="flex flex-wrap gap-2">
+                        {selectedApproval.post.media_assets.map((asset) => (
+                          <div key={asset.id} className="w-20 h-20 rounded-xl overflow-hidden border border-slate-200 bg-slate-100 flex items-center justify-center text-[10px] text-slate-500">
+                            {asset.mime_type?.startsWith('image/') || asset.thumbnail_url ? (
+                              <img
+                                src={asset.thumbnail_url || asset.processed_file_url || asset.original_file_url}
+                                alt={asset.original_filename || 'media'}
+                                className="w-full h-full object-cover"
+                              />
+                            ) : (
+                              <span className="px-1 text-center truncate">{asset.original_filename || 'Video'}</span>
+                            )}
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+
                   {/* Review Decision Notes Input */}
-                  <div className="pt-4 border-t border-slate-100">
-                    <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1.5">
-                      Catatan Evaluasi / Catatan Revisi untuk Kreator
-                    </label>
-                    <textarea
-                      rows={3}
-                      placeholder="Masukkan catatan spesifik jika meminta revisi atau memberikan instruksi tambahan..."
-                      value={reviewNotes}
-                      onChange={(e) => setReviewNotes(e.target.value)}
-                      className="w-full text-xs border border-slate-300 rounded-xl p-3 focus:outline-none focus:ring-2 focus:ring-brand-500"
-                    />
-                  </div>
+                  {!['approved', 'rejected'].includes(selectedApproval.approval_status) && (
+                    <div className="pt-4 border-t border-slate-100">
+                      <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1.5">
+                        Catatan Evaluasi / Catatan Revisi untuk Kreator
+                      </label>
+                      <textarea
+                        rows={3}
+                        placeholder="Masukkan catatan spesifik jika meminta revisi atau memberikan instruksi tambahan..."
+                        value={reviewNotes}
+                        onChange={(e) => setReviewNotes(e.target.value)}
+                        className="w-full text-xs border border-slate-300 rounded-xl p-3 focus:outline-none focus:ring-2 focus:ring-brand-500"
+                      />
+                    </div>
+                  )}
                 </div>
               )}
 
               {activeModalTab === 'timeline' && (
                 <div className="space-y-4">
-                  {(selectedApproval.histories || []).map((h, idx) => (
+                  {[...(selectedApproval.histories || [])]
+                    .sort((a, b) => new Date(a.created_at).getTime() - new Date(b.created_at).getTime())
+                    .map((h, idx) => (
                     <div key={idx} className="flex items-start gap-3 text-xs">
                       <div className="w-7 h-7 rounded-full bg-brand-50 text-brand-600 flex items-center justify-center shrink-0 font-bold text-[11px] mt-0.5">
                         {idx + 1}
@@ -472,6 +529,12 @@ export const ApprovalCenterView: React.FC = () => {
 
             {/* Modal Actions Footer */}
             <div className="p-6 border-t border-slate-100 bg-slate-50 flex flex-wrap items-center justify-end gap-2.5">
+              {['approved', 'rejected'].includes(selectedApproval.approval_status) && (
+                <span className="mr-auto text-xs font-semibold text-slate-500">
+                  Keputusan final sudah tercatat ({selectedApproval.approval_status}).
+                </span>
+              )}
+
               <button
                 type="button"
                 onClick={() => setSelectedApproval(null)}
@@ -480,34 +543,38 @@ export const ApprovalCenterView: React.FC = () => {
                 Tutup
               </button>
 
-              <button
-                type="button"
-                onClick={() => handleReviewAction('rejected')}
-                disabled={isReviewing}
-                className="text-xs font-bold px-4 py-2.5 rounded-xl border border-red-300 text-red-700 hover:bg-red-50 transition disabled:opacity-50"
-              >
-                Tolak
-              </button>
+              {!['approved', 'rejected'].includes(selectedApproval.approval_status) && (
+                <>
+                  <button
+                    type="button"
+                    onClick={() => handleReviewAction('rejected')}
+                    disabled={isReviewing}
+                    className="text-xs font-bold px-4 py-2.5 rounded-xl border border-red-300 text-red-700 hover:bg-red-50 transition disabled:opacity-50"
+                  >
+                    Tolak
+                  </button>
 
-              <button
-                type="button"
-                onClick={() => handleReviewAction('revision_requested')}
-                disabled={isReviewing}
-                className="text-xs font-bold px-4 py-2.5 rounded-xl bg-amber-500 text-white hover:bg-amber-600 transition shadow-sm flex items-center gap-1.5 disabled:opacity-50"
-              >
-                <AlertTriangle className="w-3.5 h-3.5" />
-                Minta Revisi
-              </button>
+                  <button
+                    type="button"
+                    onClick={() => handleReviewAction('revision_requested')}
+                    disabled={isReviewing}
+                    className="text-xs font-bold px-4 py-2.5 rounded-xl bg-amber-500 text-white hover:bg-amber-600 transition shadow-sm flex items-center gap-1.5 disabled:opacity-50"
+                  >
+                    <AlertTriangle className="w-3.5 h-3.5" />
+                    Minta Revisi
+                  </button>
 
-              <button
-                type="button"
-                onClick={() => handleReviewAction('approved')}
-                disabled={isReviewing}
-                className="text-xs font-bold px-5 py-2.5 rounded-xl bg-emerald-600 text-white hover:bg-emerald-700 transition shadow-md shadow-emerald-600/20 flex items-center gap-1.5 disabled:opacity-50"
-              >
-                <CheckCircle2 className="w-3.5 h-3.5" />
-                Setujui Konten
-              </button>
+                  <button
+                    type="button"
+                    onClick={() => handleReviewAction('approved')}
+                    disabled={isReviewing}
+                    className="text-xs font-bold px-5 py-2.5 rounded-xl bg-emerald-600 text-white hover:bg-emerald-700 transition shadow-md shadow-emerald-600/20 flex items-center gap-1.5 disabled:opacity-50"
+                  >
+                    <CheckCircle2 className="w-3.5 h-3.5" />
+                    Setujui Konten
+                  </button>
+                </>
+              )}
             </div>
           </div>
         </div>

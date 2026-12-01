@@ -52,13 +52,23 @@ class EnsureValidCompanyContext
             return $next($request);
         }
 
-        // Cek keanggotaan aktif user di perusahaan
+        // Cek keanggotaan aktif user dan status aktif perusahaan
         $membership = $user->companies()
             ->where('companies.id', $companyId)
+            ->where('companies.status', 'active')
             ->wherePivot('status', 'active')
             ->first();
 
         if (!$membership) {
+            $isSuspended = Company::where('id', $companyId)->where('status', '!=', 'active')->exists();
+            if ($isSuspended) {
+                return ApiResponse::error(
+                    message: 'Workspace perusahaan ini sedang ditangguhkan (suspended). Hubungi administrator.',
+                    statusCode: 403,
+                    errorCode: 'ERR_COMPANY_SUSPENDED'
+                );
+            }
+
             return ApiResponse::error(
                 message: 'Akses ditolak. Anda tidak memiliki izin untuk mengakses workspace perusahaan ini.',
                 statusCode: 403,

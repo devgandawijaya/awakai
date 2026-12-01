@@ -38,7 +38,7 @@ class StripeGatewayAdapter implements PaymentGatewayInterface
                             'product_data' => [
                                 'name' => 'Langganan AwakAi - ' . ($invoice->subscription?->plan?->name ?? 'SaaS'),
                             ],
-                            'unit_amount' => (int) round($invoice->total_amount),
+                            'unit_amount' => (int) round($invoice->total_amount * 100),
                         ],
                         'quantity' => 1,
                     ],

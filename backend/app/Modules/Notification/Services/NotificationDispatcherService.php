@@ -23,23 +23,27 @@ class NotificationDispatcherService
         string $title,
         string $message,
         ?array $actionData = null
-    ): Notification {
-        // 1. In-App Notification (Always stored)
-        $notification = Notification::create([
-            'company_id' => $companyId,
-            'user_id' => $user->id,
-            'type' => $type,
-            'title' => $title,
-            'message' => $message,
-            'action_data' => $actionData,
-            'read_at' => null,
-            'created_at' => now(),
-        ]);
-
+    ): ?Notification {
         // Check user preferences
         $pref = NotificationPreference::where('user_id', $user->id)
             ->where('event_key', $type)
             ->first();
+
+        $notification = null;
+
+        // 1. In-App Notification (Respect preference, default enabled)
+        if (!$pref || $pref->in_app_enabled) {
+            $notification = Notification::create([
+                'company_id' => $companyId,
+                'user_id' => $user->id,
+                'type' => $type,
+                'title' => $title,
+                'message' => $message,
+                'action_data' => $actionData,
+                'read_at' => null,
+                'created_at' => now(),
+            ]);
+        }
 
         // 2. Telegram Notification if enabled
         if ($pref && $pref->telegram_enabled) {

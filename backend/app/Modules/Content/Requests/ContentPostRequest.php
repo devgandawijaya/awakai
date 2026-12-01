@@ -3,6 +3,7 @@
 namespace App\Modules\Content\Requests;
 
 use Illuminate\Foundation\Http\FormRequest;
+use Illuminate\Validation\Rule;
 
 class ContentPostRequest extends FormRequest
 {
@@ -13,15 +14,24 @@ class ContentPostRequest extends FormRequest
 
     public function rules(): array
     {
+        $companyId = app()->bound('current_company_id') ? app('current_company_id') : null;
+
         return [
-            'brand_id' => ['required', 'uuid', 'exists:brands,id'],
+            'brand_id' => [
+                'required',
+                'uuid',
+                $companyId ? Rule::exists('brands', 'id')->where('company_id', $companyId) : 'exists:brands,id',
+            ],
             'title' => ['nullable', 'string', 'max:255'],
             'master_caption' => ['nullable', 'string'],
             'master_hashtags' => ['nullable', 'array'],
-            'status' => ['nullable', 'string', 'in:draft,pending_approval,scheduled'],
+            'status' => ['nullable', 'string', 'in:draft,pending_approval,scheduled,approved'],
             'scheduled_at' => ['nullable', 'date'],
             'media_asset_ids' => ['nullable', 'array'],
-            'media_asset_ids.*' => ['uuid', 'exists:media_assets,id'],
+            'media_asset_ids.*' => [
+                'uuid',
+                $companyId ? Rule::exists('media_assets', 'id')->where('company_id', $companyId) : 'exists:media_assets,id',
+            ],
             'variants' => ['nullable', 'array'],
             'variants.*.platform_code' => ['required', 'string', 'in:instagram,facebook,youtube,tiktok,linkedin,telegram'],
             'variants.*.caption' => ['nullable', 'string'],

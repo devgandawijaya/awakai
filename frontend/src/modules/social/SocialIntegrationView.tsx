@@ -40,6 +40,14 @@ interface Brand {
   name: string;
 }
 
+interface SocialPlatformItem {
+  id: string;
+  code: string;
+  name: string;
+  logo_icon?: string;
+  is_active: boolean;
+}
+
 interface IntegrationGuide {
   id: string;
   platform: {
@@ -99,10 +107,12 @@ const PLATFORM_CONFIGS: Record<string, { name: string; color: string; bg: string
 export const SocialIntegrationView: React.FC = () => {
   const [accounts, setAccounts] = useState<SocialAccount[]>([]);
   const [brands, setBrands] = useState<Brand[]>([]);
+  const [platforms, setPlatforms] = useState<SocialPlatformItem[]>([]);
   const [selectedBrandId, setSelectedBrandId] = useState<string>('');
   const [guides, setGuides] = useState<IntegrationGuide[]>([]);
   const [isLoading, setIsLoading] = useState<boolean>(true);
   const [healthCheckingId, setHealthCheckingId] = useState<string | null>(null);
+  const [oauthFeedback, setOauthFeedback] = useState<{ type: 'success' | 'error'; message: string } | null>(null);
 
   // Telegram Modal state
   const [isTelegramModalOpen, setIsTelegramModalOpen] = useState(false);
@@ -116,6 +126,27 @@ export const SocialIntegrationView: React.FC = () => {
   const [activeGuide, setActiveGuide] = useState<IntegrationGuide | null>(null);
 
   useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const connectedPlatform = params.get('connected');
+    const oauthError = params.get('error');
+    if (connectedPlatform) {
+      setOauthFeedback({
+        type: 'success',
+        message: `Akun ${connectedPlatform.toUpperCase()} berhasil dihubungkan ke workspace Anda.`,
+      });
+    } else if (oauthError) {
+      setOauthFeedback({
+        type: 'error',
+        message: `Otorisasi OAuth gagal: ${oauthError}`,
+      });
+    }
+    if (connectedPlatform || oauthError) {
+      params.delete('connected');
+      params.delete('error');
+      const nextSearch = params.toString();
+      window.history.replaceState({}, '', `${window.location.pathname}${nextSearch ? `?${nextSearch}` : ''}`);
+    }
+
     fetchInitialData();
   }, []);
 
@@ -128,17 +159,21 @@ export const SocialIntegrationView: React.FC = () => {
   const fetchInitialData = async () => {
     setIsLoading(true);
     try {
-      const [brandsRes, guidesRes] = await Promise.all([
+      const [brandsRes, guidesRes, platformsRes] = await Promise.all([
         api.get('/brands'),
         api.get('/social/guides'),
+        api.get('/social/platforms'),
       ]);
+
+      if (platformsRes.data.success && Array.isArray(platformsRes.data.data)) {
+        setPlatforms(platformsRes.data.data);
+      }
 
       if (brandsRes.data.success && brandsRes.data.data.length > 0) {
         setBrands(brandsRes.data.data);
         setSelectedBrandId(brandsRes.data.data[0].id);
-        fetchAccounts(brandsRes.data.data[0].id);
       } else {
-        fetchAccounts();
+        await fetchAccounts();
       }
 
       if (guidesRes.data.success) {
@@ -238,7 +273,7 @@ export const SocialIntegrationView: React.FC = () => {
   };
 
   const openGuideForPlatform = (platformCode: string) => {
-    const found = guides.find((g) => g.platform.code === platformCode);
+    const found = guides.find((g) => g.platform?.code === platformCode);
     if (found) {
       setActiveGuide(found);
     }
@@ -275,6 +310,25 @@ export const SocialIntegrationView: React.FC = () => {
       </div>
 
       {/* Connected Accounts Section */}
+      {oauthFeedback && (
+        <div
+          className={`flex items-center justify-between px-4 py-3 rounded-xl border text-xs font-semibold ${
+            oauthFeedback.type === 'success'
+              ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
+              : 'bg-rose-50 border-rose-200 text-rose-800'
+          }`}
+        >
+          <span>{oauthFeedback.message}</span>
+          <button
+            type="button"
+            onClick={() => setOauthFeedback(null)}
+            className="p-1 rounded hover:bg-black/5"
+          >
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+      )}
+
       <div className="space-y-4">
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-2">
@@ -332,12 +386,26 @@ export const SocialIntegrationView: React.FC = () => {
                         {account.platform_name}
                       </span>
                       <span className={`text-xs font-semibold px-2 py-0.5 rounded-full flex items-center gap-1 ${
-                        isConnected ? 'bg-emerald-50 text-emerald-700 border border-emerald-200' : 'bg-amber-50 text-amber-700 border border-amber-200'
+                        isConnected
+                          ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+                          : account.connection_status === 'revoked' || account.connection_status === 'error'
+                          ? 'bg-rose-50 text-rose-700 border border-rose-200'
+                          : 'bg-amber-50 text-amber-700 border border-amber-200'
                       }`}>
                         {isConnected ? (
                           <>
                             <CheckCircle2 className="w-3.5 h-3.5" />
                             Terhubung
+                          </>
+                        ) : account.connection_status === 'revoked' ? (
+                          <>
+                            <AlertCircle className="w-3.5 h-3.5" />
+                            Dicabut
+                          </>
+                        ) : account.connection_status === 'error' ? (
+                          <>
+                            <AlertCircle className="w-3.5 h-3.5" />
+                            Bermasalah
                           </>
                         ) : (
                           <>
@@ -426,8 +494,21 @@ export const SocialIntegrationView: React.FC = () => {
         </div>
 
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
-          {Object.entries(PLATFORM_CONFIGS).map(([code, cfg]) => {
-            const hasGuide = guides.some((g) => g.platform.code === code);
+          {(platforms.length > 0
+            ? platforms.map((p) => ({
+                ...(PLATFORM_CONFIGS[p.code] || {
+                  color: 'text-slate-700',
+                  bg: 'bg-slate-100',
+                  border: 'border-slate-200',
+                  desc: `Publikasi konten langsung ke ${p.name}`,
+                }),
+                code: p.code,
+                name: PLATFORM_CONFIGS[p.code]?.name || p.name,
+              }))
+            : Object.entries(PLATFORM_CONFIGS).map(([code, cfg]) => ({ code, ...cfg }))
+          ).map((cfg) => {
+            const code = cfg.code;
+            const hasGuide = guides.some((g) => g.platform?.code === code);
 
             return (
               <div

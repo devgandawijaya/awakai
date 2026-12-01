@@ -84,19 +84,43 @@ class AuthService
                 'updated_at' => now(),
             ]);
 
-            // 7. Terbitkan Sanctum Bearer Token
-            $token = $user->createToken('auth_token')->plainTextToken;
+            // 7. Terbitkan Sanctum Bearer Token & catat sesi aktif
+            $newToken = $user->createToken('auth_token');
+            $token = $newToken->plainTextToken;
+            $tokenHash = $newToken->accessToken->token;
+
+            UserSession::create([
+                'id' => (string) Str::uuid(),
+                'user_id' => $user->id,
+                'token_hash' => $tokenHash,
+                'ip_address' => $data['ip_address'] ?? null,
+                'user_agent' => $data['user_agent'] ?? 'Web Browser',
+                'last_activity_at' => now(),
+                'expires_at' => now()->addDays(30),
+            ]);
+
+            LoginHistory::create([
+                'user_id' => $user->id,
+                'ip_address' => $data['ip_address'] ?? null,
+                'user_agent' => $data['user_agent'] ?? 'Web Browser',
+                'status' => 'success',
+                'attempted_at' => now(),
+            ]);
 
             return [
                 'user' => [
                     'id' => $user->id,
                     'name' => $user->name,
                     'email' => $user->email,
+                    'avatar_url' => $user->avatar_url,
+                    'is_super_admin' => $user->isSuperAdmin(),
                 ],
                 'company' => [
                     'id' => $company->id,
                     'name' => $company->name,
                     'slug' => $company->slug,
+                    'role' => 'company_owner',
+                    'role_display' => 'Company Owner',
                 ],
                 'token' => $token,
             ];
@@ -144,14 +168,15 @@ class AuthService
             'attempted_at' => now(),
         ]);
 
-        // Terbitkan Sanctum Token
-        $token = $user->createToken($deviceName ?: 'web_browser')->plainTextToken;
+        // Terbitkan Sanctum Token & simpan token hash yang sinkron dengan personal_access_tokens
+        $newToken = $user->createToken($deviceName ?: 'web_browser');
+        $token = $newToken->plainTextToken;
 
         // Catat Sesi Aktif
         UserSession::create([
             'id' => (string) Str::uuid(),
             'user_id' => $user->id,
-            'token_hash' => hash('sha256', $token),
+            'token_hash' => $newToken->accessToken->token,
             'ip_address' => $ip,
             'user_agent' => $userAgent ?: $deviceName,
             'last_activity_at' => now(),
@@ -159,26 +184,7 @@ class AuthService
         ]);
 
         // Ambil daftar perusahaan tempat user terdaftar beserta perannya
-        $companies = $user->companies()
-            ->wherePivot('status', 'active')
-            ->get()
-            ->map(function ($company) use ($user) {
-                $role = DB::table('user_roles')
-                    ->join('roles', 'user_roles.role_id', '=', 'roles.id')
-                    ->where('user_roles.user_id', $user->id)
-                    ->where('user_roles.company_id', $company->id)
-                    ->select('roles.name', 'roles.display_name')
-                    ->first();
-
-                return [
-                    'id' => $company->id,
-                    'name' => $company->name,
-                    'slug' => $company->slug,
-                    'logo_url' => $company->logo_url,
-                    'role' => $role?->name ?? 'viewer',
-                    'role_display' => $role?->display_name ?? 'Viewer',
-                ];
-            });
+        $companies = $this->getUserCompanies($user);
 
         return [
             'user' => [
@@ -200,6 +206,7 @@ class AuthService
     {
         $company = $user->companies()
             ->where('companies.id', $companyId)
+            ->where('companies.status', 'active')
             ->wherePivot('status', 'active')
             ->first();
 
@@ -275,7 +282,7 @@ class AuthService
 
         return [
             'message' => 'Instruksi pemulihan kata sandi telah dikirim ke email Anda.',
-            'reset_token' => $resetToken, // Disediakan juga di response untuk kemudahan testing/dev
+            'reset_token' => app()->environment('local', 'testing') ? $resetToken : null,
         ];
     }
 
@@ -287,7 +294,9 @@ class AuthService
         $normalizedEmail = strtolower(trim($email));
         $record = DB::table('password_reset_tokens')->where('email', $normalizedEmail)->first();
 
-        if (!$record || !Hash::check($token, $record->token)) {
+        $isExpired = !$record || !$record->created_at || \Carbon\Carbon::parse($record->created_at)->addMinutes(60)->isPast();
+
+        if ($isExpired || !Hash::check($token, $record->token)) {
             throw ValidationException::withMessages([
                 'token' => ['Token reset kata sandi tidak valid atau telah kedaluwarsa.'],
             ]);
@@ -318,16 +327,78 @@ class AuthService
     }
 
     /**
-     * Cabut satu sesi aktif spesifik.
+     * Cabut satu sesi aktif spesifik sekaligus token Sanctum terkait.
      */
     public function revokeSession(string $userId, string $sessionId): bool
     {
         $session = UserSession::where('user_id', $userId)->where('id', $sessionId)->first();
         if ($session) {
+            DB::table('personal_access_tokens')
+                ->where('tokenable_id', $userId)
+                ->where('token', $session->token_hash)
+                ->delete();
             $session->delete();
             return true;
         }
         return false;
+    }
+
+    /**
+     * Ambil daftar perusahaan aktif milik user beserta peran di masing-masing perusahaan.
+     */
+    public function getUserCompanies(User $user)
+    {
+        if ($user->isSuperAdmin()) {
+            return Company::where('status', 'active')
+                ->orderBy('created_at', 'asc')
+                ->limit(25)
+                ->get()
+                ->map(function ($company) {
+                    return [
+                        'id' => $company->id,
+                        'name' => $company->name,
+                        'slug' => $company->slug,
+                        'logo_url' => $company->logo_url,
+                        'timezone' => $company->timezone,
+                        'role' => 'super_admin',
+                        'role_display' => 'Super Admin',
+                        'permissions' => ['*'],
+                    ];
+                });
+        }
+
+        return $user->companies()
+            ->where('companies.status', 'active')
+            ->wherePivot('status', 'active')
+            ->get()
+            ->map(function ($company) use ($user) {
+                $role = DB::table('user_roles')
+                    ->join('roles', 'user_roles.role_id', '=', 'roles.id')
+                    ->where('user_roles.user_id', $user->id)
+                    ->where('user_roles.company_id', $company->id)
+                    ->select('roles.name', 'roles.display_name', 'roles.id as role_id')
+                    ->first();
+
+                $permissions = [];
+                if ($role) {
+                    $permissions = DB::table('role_permissions')
+                        ->join('permissions', 'role_permissions.permission_id', '=', 'permissions.id')
+                        ->where('role_permissions.role_id', $role->role_id)
+                        ->pluck('permissions.name')
+                        ->toArray();
+                }
+
+                return [
+                    'id' => $company->id,
+                    'name' => $company->name,
+                    'slug' => $company->slug,
+                    'logo_url' => $company->logo_url,
+                    'timezone' => $company->timezone,
+                    'role' => $role?->name ?? 'viewer',
+                    'role_display' => $role?->display_name ?? 'Viewer',
+                    'permissions' => $permissions,
+                ];
+            });
     }
 
     /**
@@ -355,12 +426,10 @@ class AuthService
         }
 
         if (!empty($data['new_password'])) {
-            if (!empty($data['current_password'])) {
-                if (!Hash::check($data['current_password'], $user->password_hash)) {
-                    throw ValidationException::withMessages([
-                        'current_password' => ['Kata sandi saat ini tidak cocok.'],
-                    ]);
-                }
+            if (empty($data['current_password']) || !Hash::check($data['current_password'], $user->password_hash)) {
+                throw ValidationException::withMessages([
+                    'current_password' => ['Kata sandi saat ini wajib diisi dan harus cocok.'],
+                ]);
             }
             $user->password_hash = Hash::make($data['new_password']);
         }

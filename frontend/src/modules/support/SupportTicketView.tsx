@@ -59,6 +59,10 @@ export const SupportTicketView: React.FC = () => {
   const [replyMessage, setReplyMessage] = useState<string>('');
 
   useEffect(() => {
+    fetchTickets();
+  }, []);
+
+  useEffect(() => {
     if (activeMainTab === 'tickets') {
       fetchTickets();
     } else {
@@ -181,7 +185,7 @@ export const SupportTicketView: React.FC = () => {
           <div className="flex items-center gap-2">
             <h1 className="text-2xl font-black text-navy-900 tracking-tight">Pusat Bantuan & Tiket Dukungan</h1>
             <span className="px-2.5 py-0.5 rounded-full text-xs font-bold bg-brand-50 text-brand-700 border border-brand-200">
-              Helpdesk 24/7
+              Pusat Dukungan
             </span>
           </div>
           <p className="text-sm text-slate-500 mt-1">
@@ -265,7 +269,7 @@ export const SupportTicketView: React.FC = () => {
                 { key: 'integration', label: 'Integrasi Media Sosial' },
                 { key: 'guide', label: 'Panduan Alur Kerja' },
                 { key: 'faq', label: 'FAQ Kuota & Billing' },
-                { key: 'release_notes', label: 'Catatan Rilis v1.0' },
+                { key: 'release_notes', label: 'Catatan Rilis' },
               ].map(c => (
                 <button
                   key={c.key}

@@ -50,6 +50,7 @@ export const RegisterView: React.FC<RegisterViewProps> = ({
           ...company,
           role: 'company_owner',
           role_display: 'Company Owner',
+          permissions: ['*'],
         };
 
         setAuth(user, token, [initialCompany]);

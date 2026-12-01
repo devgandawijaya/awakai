@@ -9,12 +9,22 @@ interface WorkspaceState {
   clearWorkspace: () => void;
 }
 
+const loadStoredCompany = (): Company | null => {
+  try {
+    const raw = localStorage.getItem('active_company');
+    return raw ? JSON.parse(raw) : null;
+  } catch {
+    return null;
+  }
+};
+
 export const useWorkspaceStore = create<WorkspaceState>((set) => ({
-  activeCompany: null,
+  activeCompany: loadStoredCompany(),
   quota: null,
 
   setActiveCompany: (company) => {
     localStorage.setItem('active_company_id', company.id);
+    localStorage.setItem('active_company', JSON.stringify(company));
     set({ activeCompany: company });
   },
 
@@ -22,6 +32,7 @@ export const useWorkspaceStore = create<WorkspaceState>((set) => ({
 
   clearWorkspace: () => {
     localStorage.removeItem('active_company_id');
+    localStorage.removeItem('active_company');
     set({ activeCompany: null, quota: null });
   },
 }));

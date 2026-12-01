@@ -2,7 +2,7 @@
 
 namespace App\Modules\Billing\Services;
 
-use App\Modules\AI\Models\AICredit;
+use App\Modules\AI\Models\AiCredit;
 use App\Modules\Billing\Adapters\PaymentGatewayFactory;
 use App\Modules\Billing\Models\Invoice;
 use App\Modules\Billing\Models\Payment;
@@ -37,8 +37,8 @@ class SubscriptionService
             ->latest()
             ->first();
 
-        $aiCredit = AICredit::where('company_id', $companyId)->first();
-        $aiBalance = $aiCredit ? $aiCredit->credit_balance : 10000;
+        $aiCredit = AiCredit::where('company_id', $companyId)->first();
+        $aiBalance = $aiCredit ? $aiCredit->credit_balance : 0;
 
         return [
             'plan' => [
@@ -114,7 +114,16 @@ class SubscriptionService
             $startsAt = Carbon::now();
             $endsAt = $billingCycle === 'yearly' ? Carbon::now()->addYear() : Carbon::now()->addMonth();
 
-            // Buat atau perbarui entitas langganan
+            // Batalkan checkout trialing yang belum terbayar sebelumnya agar tidak menumpuk
+            Subscription::where('company_id', $company->id)
+                ->where('status', 'trialing')
+                ->whereHas('invoices', fn($q) => $q->where('status', 'pending'))
+                ->update([
+                    'status' => 'cancelled',
+                    'cancelled_at' => Carbon::now(),
+                ]);
+
+            // Buat entitas langganan baru
             $subscription = Subscription::create([
                 'company_id' => $company->id,
                 'plan_id' => $plan->id,
@@ -189,11 +198,12 @@ class SubscriptionService
                 return $invoice; // Idempotency check
             }
 
-            // Tandai invoice LUNAS
+            // Tandai invoice LUNAS & perbarui dokumen HTML invoice
             $invoice->update([
                 'status' => 'paid',
                 'paid_at' => Carbon::now(),
             ]);
+            $this->invoiceService->refreshInvoiceDocument($invoice);
 
             // Simpan / update record pembayaran settlement
             Payment::updateOrCreate(
@@ -226,7 +236,7 @@ class SubscriptionService
                 // Tambahkan kuota kredit AI dari paket yang dibeli
                 $plan = $subscription->plan;
                 if ($plan && $plan->monthly_ai_credits > 0) {
-                    $aiCredit = AICredit::firstOrCreate(
+                    $aiCredit = AiCredit::firstOrCreate(
                         ['company_id' => $invoice->company_id],
                         ['credit_balance' => 0]
                     );

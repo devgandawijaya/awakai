@@ -99,4 +99,34 @@ class BillingController
 
         return $this->invoiceService->downloadInvoice($invoice);
     }
+
+    /**
+     * Konfirmasi pembayaran sandbox khusus environment local/testing.
+     */
+    public function sandboxConfirm(Request $request): JsonResponse
+    {
+        if (!app()->environment('local', 'testing')) {
+            return ApiResponse::forbidden('Endpoint simulasi sandbox hanya tersedia di environment pengembangan.');
+        }
+
+        $request->validate([
+            'invoice_number' => 'required|string',
+        ]);
+
+        $companyId = app('current_company_id');
+        $invoice = Invoice::where('company_id', $companyId)
+            ->where('invoice_number', $request->input('invoice_number'))
+            ->firstOrFail();
+
+        $settled = $this->subscriptionService->handlePaymentSuccess(
+            invoiceNumber: $invoice->invoice_number,
+            gatewayTransactionId: 'sandbox_' . uniqid(),
+            gatewayName: 'sandbox',
+            paymentMethod: 'sandbox_qris',
+            amount: (float) $invoice->total_amount,
+            raw: ['mode' => 'sandbox_confirm']
+        );
+
+        return ApiResponse::success($settled, 'Simulasi pembayaran sandbox berhasil dikonfirmasi.');
+    }
 }

@@ -2,6 +2,7 @@
 
 namespace App\Modules\Social\Services;
 
+use App\Modules\Billing\Services\QuotaEnforcementService;
 use App\Modules\Social\Adapters\SocialPublisherFactory;
 use App\Modules\Social\Models\IntegrationGuide;
 use App\Modules\Social\Models\SocialAccount;
@@ -94,6 +95,10 @@ class SocialAccountService
         $socialToken->last_refreshed_at = Carbon::now();
         $socialToken->save();
 
+        if ($account->wasRecentlyCreated) {
+            app(QuotaEnforcementService::class)->incrementSocialAccounts($companyId);
+        }
+
         return $account->load(['platform', 'token']);
     }
 
@@ -147,7 +152,12 @@ class SocialAccountService
      */
     public function disconnect(SocialAccount $account): bool
     {
-        return $account->delete();
+        $companyId = $account->company_id;
+        $deleted = $account->delete();
+        if ($deleted && $companyId) {
+            app(QuotaEnforcementService::class)->decrementSocialAccounts($companyId);
+        }
+        return $deleted;
     }
 
     /**
@@ -164,5 +174,15 @@ class SocialAccountService
         }
 
         return $query->get();
+    }
+
+    /**
+     * Get list of supported active social platforms from database.
+     */
+    public function getPlatforms()
+    {
+        return SocialPlatform::where('is_active', true)
+            ->orderBy('name', 'asc')
+            ->get(['id', 'code', 'name', 'logo_icon', 'is_active']);
     }
 }

@@ -18,7 +18,7 @@ import { useAuthStore } from '../../stores/authStore';
 import { useWorkspaceStore } from '../../stores/workspaceStore';
 
 export const WorkspaceSettingsView: React.FC = () => {
-  const { user, setUser } = useAuthStore();
+  const { user, setUser, companies, setCompanies } = useAuthStore();
   const { activeCompany, setActiveCompany } = useWorkspaceStore();
 
   const [activeTab, setActiveTab] = useState<'company' | 'security' | 'sessions' | 'history' | 'audit' | 'ai_byok'>('company');
@@ -60,6 +60,13 @@ export const WorkspaceSettingsView: React.FC = () => {
   const [auditLogs, setAuditLogs] = useState<any[]>([]);
 
   useEffect(() => {
+    if (user) {
+      setUserName(user.name || '');
+      setUserAvatarUrl(user.avatar_url || '');
+    }
+  }, [user?.id, user?.name]);
+
+  useEffect(() => {
     fetchCompanyData();
     if (activeTab === 'sessions') fetchSessions();
     if (activeTab === 'history') fetchLoginHistory();
@@ -94,8 +101,8 @@ export const WorkspaceSettingsView: React.FC = () => {
       const payload: any = {
         custom_ai_enabled: customAiEnabled,
       };
-      if (geminiKey) payload.gemini_key = geminiKey;
-      if (openaiKey) payload.openai_key = openaiKey;
+      if (geminiKey.trim()) payload.gemini_api_key = geminiKey.trim();
+      if (openaiKey.trim()) payload.openai_api_key = openaiKey.trim();
 
       const res = await api.put('/company/ai-settings', payload);
       if (res.data.success) {
@@ -148,7 +155,7 @@ export const WorkspaceSettingsView: React.FC = () => {
         setLoginHistory(res.data.data || []);
       }
     } catch (err: any) {
-      console.error(err);
+      setFeedback({ type: 'error', message: err.response?.data?.message || 'Gagal memuat riwayat login.' });
     } finally {
       setLoading(false);
     }
@@ -162,9 +169,30 @@ export const WorkspaceSettingsView: React.FC = () => {
         setAuditLogs(res.data.data || []);
       }
     } catch (err: any) {
-      console.error(err);
+      setFeedback({ type: 'error', message: err.response?.data?.message || 'Gagal memuat audit log (memerlukan izin company.view_audit_logs).' });
     } finally {
       setLoading(false);
+    }
+  };
+
+  const handleClearByokKey = async (provider: 'gemini' | 'openai') => {
+    if (!window.confirm(`Hapus kunci API ${provider === 'gemini' ? 'Google Gemini' : 'OpenAI'} kustom untuk workspace ini?`)) return;
+    setSavingAiSettings(true);
+    setFeedback(null);
+    try {
+      const payload: any = { custom_ai_enabled: customAiEnabled };
+      if (provider === 'gemini') payload.gemini_api_key = null;
+      if (provider === 'openai') payload.openai_api_key = null;
+
+      const res = await api.put('/company/ai-settings', payload);
+      if (res.data.success) {
+        setFeedback({ type: 'success', message: `Kunci API ${provider.toUpperCase()} berhasil dihapus.` });
+        fetchAiSettings();
+      }
+    } catch (err: any) {
+      setFeedback({ type: 'error', message: err.response?.data?.message || 'Gagal menghapus kunci API.' });
+    } finally {
+      setSavingAiSettings(false);
     }
   };
 
@@ -190,6 +218,13 @@ export const WorkspaceSettingsView: React.FC = () => {
             logo_url: companyLogoUrl,
             timezone,
           });
+          setCompanies(
+            companies.map((c) =>
+              c.id === activeCompany.id
+                ? { ...c, name: companyName, logo_url: companyLogoUrl, timezone }
+                : c
+            )
+          );
         }
       }
     } catch (err: any) {
@@ -556,7 +591,7 @@ export const WorkspaceSettingsView: React.FC = () => {
                     <div>
                       <div className="font-bold text-navy-900 line-clamp-1">{s.user_agent || 'Web Browser'}</div>
                       <div className="text-[11px] text-slate-400 mt-0.5 flex items-center space-x-2">
-                        <span>IP: {s.ip_address || '127.0.0.1'}</span>
+                        <span>IP: {s.ip_address || 'Tidak tercatat'}</span>
                         <span>•</span>
                         <span>Aktivitas: {new Date(s.last_activity_at).toLocaleString('id-ID')}</span>
                       </div>
@@ -749,9 +784,18 @@ export const WorkspaceSettingsView: React.FC = () => {
                     Google Gemini API Key
                   </label>
                   {hasGeminiKey ? (
-                    <span className="text-[10px] font-semibold text-emerald-600 bg-emerald-50 px-2 py-0.5 rounded-full border border-emerald-200 flex items-center gap-1">
-                      <CheckCircle2 className="w-3 h-3" /> Tersimpan: {geminiKeyMasked}
-                    </span>
+                    <div className="flex items-center gap-2">
+                      <span className="text-[10px] font-semibold text-emerald-600 bg-emerald-50 px-2 py-0.5 rounded-full border border-emerald-200 flex items-center gap-1">
+                        <CheckCircle2 className="w-3 h-3" /> Tersimpan: {geminiKeyMasked}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => handleClearByokKey('gemini')}
+                        className="text-[10px] font-bold text-rose-600 hover:underline"
+                      >
+                        Hapus
+                      </button>
+                    </div>
                   ) : (
                     <span className="text-[10px] text-slate-400">Belum dikonfigurasi</span>
                   )}
@@ -764,7 +808,7 @@ export const WorkspaceSettingsView: React.FC = () => {
                   className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-xs font-mono focus:ring-2 focus:ring-brand-500 focus:outline-none"
                 />
                 <p className="text-[11px] text-slate-400">
-                  Digunakan untuk model Gemini 2.0 Flash / 1.5 Pro dan Multimodal Audio/Video. Dapatkan API Key gratis di Google AI Studio (<a href="https://aistudio.google.com" target="_blank" rel="noreferrer" className="text-brand-600 underline">aistudio.google.com</a>).
+                  Digunakan untuk model Google Gemini dan analisis multimodal audio/video (<a href="https://aistudio.google.com" target="_blank" rel="noreferrer" className="text-brand-600 underline">aistudio.google.com</a>).
                 </p>
               </div>
 
@@ -775,9 +819,18 @@ export const WorkspaceSettingsView: React.FC = () => {
                     OpenAI API Key
                   </label>
                   {hasOpenaiKey ? (
-                    <span className="text-[10px] font-semibold text-emerald-600 bg-emerald-50 px-2 py-0.5 rounded-full border border-emerald-200 flex items-center gap-1">
-                      <CheckCircle2 className="w-3 h-3" /> Tersimpan: {openaiKeyMasked}
-                    </span>
+                    <div className="flex items-center gap-2">
+                      <span className="text-[10px] font-semibold text-emerald-600 bg-emerald-50 px-2 py-0.5 rounded-full border border-emerald-200 flex items-center gap-1">
+                        <CheckCircle2 className="w-3 h-3" /> Tersimpan: {openaiKeyMasked}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => handleClearByokKey('openai')}
+                        className="text-[10px] font-bold text-rose-600 hover:underline"
+                      >
+                        Hapus
+                      </button>
+                    </div>
                   ) : (
                     <span className="text-[10px] text-slate-400">Belum dikonfigurasi</span>
                   )}
@@ -790,7 +843,7 @@ export const WorkspaceSettingsView: React.FC = () => {
                   className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-xs font-mono focus:ring-2 focus:ring-brand-500 focus:outline-none"
                 />
                 <p className="text-[11px] text-slate-400">
-                  Digunakan untuk model GPT-4o dan GPT-4o-mini. Dapatkan API Key di OpenAI Platform (<a href="https://platform.openai.com" target="_blank" rel="noreferrer" className="text-brand-600 underline">platform.openai.com</a>).
+                  Digunakan untuk model OpenAI GPT yang aktif di workspace (<a href="https://platform.openai.com" target="_blank" rel="noreferrer" className="text-brand-600 underline">platform.openai.com</a>).
                 </p>
               </div>
 

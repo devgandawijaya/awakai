@@ -17,10 +17,37 @@ class InvoiceGeneratorService
     public function generateInvoiceNumber(): string
     {
         $prefix = 'INV-' . Carbon::now()->format('Ym');
-        $count = Invoice::where('invoice_number', 'LIKE', "{$prefix}-%")->count();
-        $sequence = str_pad((string) ($count + 1), 4, '0', STR_PAD_LEFT);
+        $lastNumber = Invoice::withoutGlobalScopes()
+            ->where('invoice_number', 'LIKE', "{$prefix}-%")
+            ->orderByDesc('invoice_number')
+            ->value('invoice_number');
+
+        $nextSeq = 1;
+        if ($lastNumber && preg_match('/-(\d+)$/', $lastNumber, $m)) {
+            $nextSeq = ((int) $m[1]) + 1;
+        }
+        $sequence = str_pad((string) $nextSeq, 4, '0', STR_PAD_LEFT);
 
         return "{$prefix}-{$sequence}";
+    }
+
+    /**
+     * Perbarui dokumen HTML invoice tersimpan setelah status berubah (mis. paid).
+     */
+    public function refreshInvoiceDocument(Invoice $invoice): void
+    {
+        $invoice->loadMissing(['company', 'subscription.plan']);
+        if (!$invoice->company) {
+            return;
+        }
+
+        $filename = $invoice->pdf_path ?: "invoices/{$invoice->company_id}_{$invoice->invoice_number}.html";
+        $htmlContent = $this->renderInvoiceHtml($invoice, $invoice->company, $invoice->subscription);
+        Storage::disk('local')->put($filename, $htmlContent);
+
+        if ($invoice->pdf_path !== $filename) {
+            $invoice->update(['pdf_path' => $filename]);
+        }
     }
 
     /**
@@ -124,13 +151,18 @@ class InvoiceGeneratorService
 
         $statusColor = $invoice->status === 'paid' ? '#16a34a' : '#d97706';
         $statusText = $invoice->status === 'paid' ? 'LUNAS (PAID)' : 'MENUNGGU PEMBAYARAN';
+        $issuerName = htmlspecialchars((string) env('BILLING_COMPANY_NAME', config('app.name', 'AwakAi')));
+        $issuerTaxId = env('BILLING_TAX_ID');
+        $taxLineHtml = $issuerTaxId
+            ? '<div style="font-size: 12px; color: #64748b;">NPWP: ' . htmlspecialchars((string) $issuerTaxId) . '</div>'
+            : '';
 
         return <<<HTML
 <!DOCTYPE html>
 <html lang="id">
 <head>
     <meta charset="UTF-8">
-    <title>Invoice {$invoice->invoice_number} - AwakAi</title>
+    <title>Invoice {$invoice->invoice_number} - {$issuerName}</title>
     <style>
         body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; color: #1e293b; line-height: 1.5; padding: 40px; margin: 0; background: #fff; }
         .invoice-box { max-width: 800px; margin: auto; }
@@ -152,8 +184,8 @@ class InvoiceGeneratorService
         <div class="header">
             <div>
                 <div class="logo">Awak<span>Ai</span></div>
-                <div style="font-size: 12px; color: #64748b; margin-top: 4px;">PT AwakAi Teknologi Nusantara</div>
-                <div style="font-size: 12px; color: #64748b;">NPWP: 01.234.567.8-012.000</div>
+                <div style="font-size: 12px; color: #64748b; margin-top: 4px;">{$issuerName}</div>
+                {$taxLineHtml}
             </div>
             <div>
                 <div class="invoice-title">TAGIHAN RESMI</div>

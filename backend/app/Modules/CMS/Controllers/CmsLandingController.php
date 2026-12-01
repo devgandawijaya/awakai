@@ -49,7 +49,15 @@ class CmsLandingController
             'message' => 'required|string|max:2000',
         ]);
 
-        // Simpan inquiry ke audit / log notifikasi
+        // Log inquiry terstruktur agar tercatat pada sistem monitoring backend
+        \Illuminate\Support\Facades\Log::info('CMS Contact Inquiry received', [
+            'name' => $validated['name'],
+            'email' => $validated['email'],
+            'company' => $validated['company'] ?? null,
+            'message' => $validated['message'],
+            'ip' => $request->ip(),
+        ]);
+
         return ApiResponse::success([
             'received' => true,
             'name' => $validated['name'],

@@ -54,50 +54,31 @@ class AnalyticsQueryService
         $dates = $this->resolveDateRange($filters);
         $brandId = $filters['brand_id'] ?? null;
 
-        // Query periode saat ini
-        $current = $this->queryMetrics($companyId, $dates['start'], $dates['end'], $brandId)
-            ->selectRaw('
-                COALESCE(SUM(reach_count), 0) as total_reach,
-                COALESCE(SUM(impressions_count), 0) as total_impressions,
-                COALESCE(SUM(views_count), 0) as total_views,
-                COALESCE(SUM(likes_count), 0) as total_likes,
-                COALESCE(SUM(comments_count), 0) as total_comments,
-                COALESCE(SUM(shares_count), 0) as total_shares,
-                COALESCE(AVG(engagement_rate), 0) as avg_engagement_rate,
-                COUNT(DISTINCT content_post_id) as total_posts
-            ')
-            ->first();
+        // Ambil snapshot metrik terbaru per (content_post_id, platform) pada tiap periode agar tidak double-count lintas hari
+        $currentRows = $this->getLatestSnapshots($companyId, $dates['start'], $dates['end'], $brandId);
+        $previousRows = $this->getLatestSnapshots($companyId, $dates['prev_start'], $dates['prev_end'], $brandId);
 
-        // Query periode sebelumnya untuk perbandingan pertumbuhan
-        $previous = $this->queryMetrics($companyId, $dates['prev_start'], $dates['prev_end'], $brandId)
-            ->selectRaw('
-                COALESCE(SUM(reach_count), 0) as total_reach,
-                COALESCE(SUM(impressions_count), 0) as total_impressions,
-                COALESCE(SUM(views_count), 0) as total_views,
-                COALESCE(SUM(likes_count), 0) as total_likes,
-                COALESCE(SUM(comments_count), 0) as total_comments,
-                COALESCE(SUM(shares_count), 0) as total_shares,
-                COALESCE(AVG(engagement_rate), 0) as avg_engagement_rate
-            ')
-            ->first();
+        $currReach = (int) $currentRows->sum('reach_count');
+        $prevReach = (int) $previousRows->sum('reach_count');
 
-        $currReach = (int) ($current->total_reach ?? 0);
-        $prevReach = (int) ($previous->total_reach ?? 0);
+        $currImpressions = (int) $currentRows->sum('impressions_count');
+        $prevImpressions = (int) $previousRows->sum('impressions_count');
 
-        $currImpressions = (int) ($current->total_impressions ?? 0);
-        $prevImpressions = (int) ($previous->total_impressions ?? 0);
+        $currViews = (int) $currentRows->sum('views_count');
+        $prevViews = (int) $previousRows->sum('views_count');
 
-        $currViews = (int) ($current->total_views ?? 0);
-        $prevViews = (int) ($previous->total_views ?? 0);
+        $currLikes = (int) $currentRows->sum('likes_count');
+        $currComments = (int) $currentRows->sum('comments_count');
+        $currShares = (int) $currentRows->sum('shares_count');
 
-        $currInteractions = (int) (($current->total_likes ?? 0) + ($current->total_comments ?? 0) + ($current->total_shares ?? 0));
-        $prevInteractions = (int) (($previous->total_likes ?? 0) + ($previous->total_comments ?? 0) + ($previous->total_shares ?? 0));
+        $currInteractions = $currLikes + $currComments + $currShares;
+        $prevInteractions = (int) ($previousRows->sum('likes_count') + $previousRows->sum('comments_count') + $previousRows->sum('shares_count'));
 
-        $currEngagement = round((float) ($current->avg_engagement_rate ?? 0), 2);
-        $prevEngagement = round((float) ($previous->avg_engagement_rate ?? 0), 2);
+        $currEngagement = $currentRows->isNotEmpty() ? round((float) $currentRows->avg('engagement_rate'), 2) : 0.0;
+        $prevEngagement = $previousRows->isNotEmpty() ? round((float) $previousRows->avg('engagement_rate'), 2) : 0.0;
 
-        // Jika data kosong pada database lokal yang baru dibikin, sediakan metrik representatif
-        $hasRealData = $currReach > 0 || $currImpressions > 0 || ($current->total_posts ?? 0) > 0;
+        $totalPosts = $currentRows->pluck('content_post_id')->filter()->unique()->count();
+        $hasRealData = $currReach > 0 || $currImpressions > 0 || $totalPosts > 0;
 
         return [
             'period' => [
@@ -110,11 +91,11 @@ class AnalyticsQueryService
                 'impressions' => $currImpressions,
                 'views' => $currViews,
                 'interactions' => $currInteractions,
-                'likes' => (int) ($current->total_likes ?? 0),
-                'comments' => (int) ($current->total_comments ?? 0),
-                'shares' => (int) ($current->total_shares ?? 0),
+                'likes' => $currLikes,
+                'comments' => $currComments,
+                'shares' => $currShares,
                 'engagement_rate' => $currEngagement,
-                'published_posts' => (int) ($current->total_posts ?? 0),
+                'published_posts' => $totalPosts,
             ],
             'growth_percentage' => [
                 'reach' => $this->calculatePercentageGrowth($currReach, $prevReach),
@@ -135,20 +116,10 @@ class AnalyticsQueryService
         $dates = $this->resolveDateRange($filters);
         $brandId = $filters['brand_id'] ?? null;
 
-        $rows = $this->queryMetrics($companyId, $dates['start'], $dates['end'], $brandId)
-            ->selectRaw('
-                platform,
-                COUNT(DISTINCT content_post_id) as posts_count,
-                COALESCE(SUM(reach_count), 0) as total_reach,
-                COALESCE(SUM(impressions_count), 0) as total_impressions,
-                COALESCE(SUM(views_count), 0) as total_views,
-                COALESCE(SUM(likes_count + comments_count + shares_count), 0) as total_interactions,
-                COALESCE(AVG(engagement_rate), 0) as avg_engagement_rate
-            ')
-            ->groupBy('platform')
-            ->get();
+        $snapshots = $this->getLatestSnapshots($companyId, $dates['start'], $dates['end'], $brandId);
+        $grouped = $snapshots->groupBy('platform');
 
-        $totalInteractionsAll = $rows->sum('total_interactions');
+        $totalInteractionsAll = $snapshots->sum(fn ($m) => (int) $m->likes_count + (int) $m->comments_count + (int) $m->shares_count);
 
         $platformsMap = [
             'instagram' => 'Instagram',
@@ -160,19 +131,19 @@ class AnalyticsQueryService
         ];
 
         $result = [];
-        foreach ($rows as $row) {
-            $interactions = (int) $row->total_interactions;
+        foreach ($grouped as $platformCode => $rows) {
+            $interactions = (int) $rows->sum(fn ($m) => (int) $m->likes_count + (int) $m->comments_count + (int) $m->shares_count);
             $sov = $totalInteractionsAll > 0 ? round(($interactions / $totalInteractionsAll) * 100, 1) : 0;
 
             $result[] = [
-                'platform' => $row->platform,
-                'name' => $platformsMap[strtolower($row->platform)] ?? ucfirst($row->platform),
-                'posts_count' => (int) $row->posts_count,
-                'reach' => (int) $row->total_reach,
-                'impressions' => (int) $row->total_impressions,
-                'views' => (int) $row->total_views,
+                'platform' => $platformCode,
+                'name' => $platformsMap[strtolower((string) $platformCode)] ?? ucfirst((string) $platformCode),
+                'posts_count' => $rows->pluck('content_post_id')->filter()->unique()->count(),
+                'reach' => (int) $rows->sum('reach_count'),
+                'impressions' => (int) $rows->sum('impressions_count'),
+                'views' => (int) $rows->sum('views_count'),
                 'interactions' => $interactions,
-                'engagement_rate' => round((float) $row->avg_engagement_rate, 2),
+                'engagement_rate' => round((float) $rows->avg('engagement_rate'), 2),
                 'share_of_voice' => $sov,
             ];
         }
@@ -264,12 +235,10 @@ class AnalyticsQueryService
         $dates = $this->resolveDateRange($filters);
         $brandId = $filters['brand_id'] ?? null;
 
-        $metrics = $this->queryMetrics($companyId, $dates['start'], $dates['end'], $brandId)
-            ->with(['contentPost.brand', 'publishingResult'])
-            ->orderByDesc('engagement_rate')
-            ->orderByDesc('views_count')
-            ->limit($limit)
-            ->get();
+        $metrics = $this->getLatestSnapshots($companyId, $dates['start'], $dates['end'], $brandId, ['contentPost.brand', 'publishingResult'])
+            ->sortByDesc(fn ($m) => sprintf('%012.4f:%012d', (float) $m->engagement_rate, (int) $m->views_count))
+            ->take($limit)
+            ->values();
 
         $posts = [];
         foreach ($metrics as $metric) {
@@ -296,6 +265,24 @@ class AnalyticsQueryService
         }
 
         return $posts;
+    }
+
+    /**
+     * Ambil snapshot metrik terbaru untuk tiap (content_post_id, platform) pada rentang tanggal.
+     */
+    protected function getLatestSnapshots(string $companyId, string $startDate, string $endDate, ?string $brandId = null, array $with = [])
+    {
+        $query = $this->queryMetrics($companyId, $startDate, $endDate, $brandId);
+        if (!empty($with)) {
+            $query->with($with);
+        }
+
+        return $query
+            ->orderByDesc('recorded_date')
+            ->orderByDesc('updated_at')
+            ->get()
+            ->unique(fn ($m) => "{$m->content_post_id}:{$m->platform}")
+            ->values();
     }
 
     /**

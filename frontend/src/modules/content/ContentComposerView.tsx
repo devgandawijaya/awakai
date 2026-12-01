@@ -11,21 +11,45 @@ import {
   MessageSquare,
   Heart,
   Bookmark,
-  MoreHorizontal
+  MoreHorizontal,
+  FileText,
+  Trash2,
+  Wand2,
+  Plus
 } from 'lucide-react';
 import api from '../../services/api';
+import { ComposerSeedDraft } from '../../types';
 
-export const ContentComposerView: React.FC = () => {
+interface ContentComposerViewProps {
+  initialPostId?: string | null;
+  initialAiDraft?: ComposerSeedDraft | null;
+  onClearSeed?: () => void;
+}
+
+export const ContentComposerView: React.FC<ContentComposerViewProps> = ({
+  initialPostId,
+  initialAiDraft,
+  onClearSeed,
+}) => {
   const [brands, setBrands] = useState<any[]>([]);
   const [selectedBrandId, setSelectedBrandId] = useState('');
+  const [editingPostId, setEditingPostId] = useState<string | null>(null);
+  const [savedPosts, setSavedPosts] = useState<any[]>([]);
   const [title, setTitle] = useState('');
   const [masterCaption, setMasterCaption] = useState('');
   const [masterHashtags, setMasterHashtags] = useState('#AwakAi, #SocialMedia');
-  const [selectedPlatforms, setSelectedPlatforms] = useState<string[]>(['instagram', 'tiktok', 'linkedin']);
+  const [selectedPlatforms, setSelectedPlatforms] = useState<string[]>([
+    'instagram',
+    'facebook',
+    'youtube',
+    'tiktok',
+    'linkedin',
+    'telegram',
+  ]);
   const [activeVariantTab, setActiveVariantTab] = useState<string>('master');
   const [activePreviewPlatform, setActivePreviewPlatform] = useState<string>('instagram');
 
-  // Platform variants custom captions
+  // Platform variants custom captions & hashtags
   const [variantCaptions, setVariantCaptions] = useState<Record<string, string>>({
     instagram: '',
     tiktok: '',
@@ -34,29 +58,231 @@ export const ContentComposerView: React.FC = () => {
     youtube: '',
     telegram: '',
   });
+  const [variantHashtags, setVariantHashtags] = useState<Record<string, string>>({
+    instagram: '',
+    tiktok: '',
+    linkedin: '',
+    facebook: '',
+    youtube: '',
+    telegram: '',
+  });
+  const [firstComment, setFirstComment] = useState('');
 
   const [scheduledAt, setScheduledAt] = useState('');
   const [availableMedia, setAvailableMedia] = useState<any[]>([]);
   const [selectedMediaIds, setSelectedMediaIds] = useState<string[]>([]);
   const [isSubmitting, setIsSubmitting] = useState(false);
-  const [feedback, setFeedback] = useState<string | null>(null);
+  const [isGeneratingAi, setIsGeneratingAi] = useState(false);
+  const [feedback, setFeedback] = useState<{ type: 'success' | 'error'; message: string } | null>(null);
+
+  const toLocalDateTimeInput = (isoString: string) => {
+    const d = new Date(isoString);
+    if (Number.isNaN(d.getTime())) return isoString.slice(0, 16);
+    const pad = (n: number) => String(n).padStart(2, '0');
+    return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+  };
+
+  const parseHashtagsInput = (raw: string) =>
+    raw
+      .split(/[\s,]+/)
+      .map((h) => h.trim())
+      .filter(Boolean)
+      .map((h) => (h.startsWith('#') ? h : `#${h}`));
+
+  const loadSavedPosts = async () => {
+    try {
+      const res = await api.get('/content/posts?per_page=10');
+      if (res.data.success) {
+        setSavedPosts(res.data.data?.data || res.data.data || []);
+      }
+    } catch {
+      // Ignore
+    }
+  };
+
+  const loadPostIntoEditor = (post: any) => {
+    setEditingPostId(post.id);
+    setSelectedBrandId(post.brand_id || selectedBrandId);
+    setTitle(post.title || '');
+    setMasterCaption(post.master_caption || '');
+    setMasterHashtags(Array.isArray(post.master_hashtags) ? post.master_hashtags.join(', ') : '');
+    setScheduledAt(post.scheduled_at ? toLocalDateTimeInput(post.scheduled_at) : '');
+    setSelectedMediaIds((post.media_assets || []).map((m: any) => m.id));
+
+    const nextVariantCaptions: Record<string, string> = {
+      instagram: '',
+      tiktok: '',
+      linkedin: '',
+      facebook: '',
+      youtube: '',
+      telegram: '',
+    };
+    const nextVariantHashtags: Record<string, string> = {
+      instagram: '',
+      tiktok: '',
+      linkedin: '',
+      facebook: '',
+      youtube: '',
+      telegram: '',
+    };
+    const nextPlatforms: string[] = [];
+    let loadedFirstComment = '';
+    (post.variants || []).forEach((v: any) => {
+      const code = v.platform?.code;
+      if (code) {
+        nextPlatforms.push(code);
+        nextVariantCaptions[code] = v.platform_caption || '';
+        if (Array.isArray(v.platform_hashtags) && v.platform_hashtags.length > 0) {
+          nextVariantHashtags[code] = v.platform_hashtags.join(', ');
+        }
+        if (code === 'instagram' && v.platform_specific_metadata?.first_comment) {
+          loadedFirstComment = v.platform_specific_metadata.first_comment;
+        }
+      }
+    });
+    if (nextPlatforms.length > 0) {
+      setSelectedPlatforms(nextPlatforms);
+    }
+    setVariantCaptions(nextVariantCaptions);
+    setVariantHashtags(nextVariantHashtags);
+    setFirstComment(loadedFirstComment);
+    setFeedback({ type: 'success', message: `Memuat konten [${post.title || 'Draft'}] untuk diedit (status: ${post.status}).` });
+  };
 
   useEffect(() => {
-    // Fetch brands
     api.get('/brands').then((res) => {
       if (res.data.success && res.data.data.length > 0) {
         setBrands(res.data.data);
-        setSelectedBrandId(res.data.data[0].id);
+        setSelectedBrandId((prev) => prev || res.data.data[0].id);
       }
     });
 
-    // Fetch media library assets
     api.get('/media/assets').then((res) => {
       if (res.data.success) {
-        setAvailableMedia(res.data.data);
+        setAvailableMedia(res.data.data?.data || res.data.data || []);
       }
     });
+
+    loadSavedPosts();
   }, []);
+
+  useEffect(() => {
+    if (initialPostId) {
+      api.get(`/content/posts/${initialPostId}`).then((res) => {
+        if (res.data.success && res.data.data) {
+          loadPostIntoEditor(res.data.data);
+          onClearSeed?.();
+        }
+      }).catch(() => {});
+    }
+  }, [initialPostId]);
+
+  useEffect(() => {
+    if (initialAiDraft) {
+      if (initialAiDraft.brandId) setSelectedBrandId(initialAiDraft.brandId);
+      if (initialAiDraft.title) setTitle(initialAiDraft.title);
+      if (initialAiDraft.masterCaption) setMasterCaption(initialAiDraft.masterCaption);
+      if (initialAiDraft.masterHashtags) setMasterHashtags(initialAiDraft.masterHashtags);
+      if (initialAiDraft.selectedPlatforms && initialAiDraft.selectedPlatforms.length > 0) {
+        setSelectedPlatforms(initialAiDraft.selectedPlatforms);
+      }
+      if (initialAiDraft.variantCaptions) {
+        setVariantCaptions((prev) => ({ ...prev, ...initialAiDraft.variantCaptions }));
+      }
+      if (initialAiDraft.variantHashtags) {
+        setVariantHashtags((prev) => ({ ...prev, ...initialAiDraft.variantHashtags }));
+      }
+      setEditingPostId(null);
+      setFeedback({ type: 'success', message: 'Konten AI multi-platform berhasil dimuat ke editor! Silakan tinjau tiap tab varian atau langsung simpan/terbitkan.' });
+      onClearSeed?.();
+    }
+  }, [initialAiDraft]);
+
+  const handleAutoGenerateAllPlatforms = async () => {
+    if (!selectedBrandId) {
+      setFeedback({ type: 'error', message: 'Pilih brand terlebih dahulu.' });
+      return;
+    }
+    const sourceText = masterCaption.trim() || title.trim();
+    if (!sourceText || sourceText.length < 5) {
+      setFeedback({ type: 'error', message: 'Masukkan minimal judul kampanye atau caption singkat (min. 5 karakter) agar AI dapat meracik untuk semua 6 sosmed.' });
+      return;
+    }
+
+    setIsGeneratingAi(true);
+    setFeedback(null);
+    try {
+      const res = await api.post('/ai/generate/repurpose', {
+        brand_id: selectedBrandId,
+        source_content: sourceText,
+        language: 'id',
+      });
+      if (res.data.success) {
+        const variants = res.data.data.variants || [];
+        const nextCaptions: Record<string, string> = { ...variantCaptions };
+        const nextHashtags: Record<string, string> = { ...variantHashtags };
+        const platformsFound: string[] = [];
+        const tagsSet = new Set<string>();
+
+        variants.forEach((v: any) => {
+          const code = (v.platform || '').toLowerCase();
+          if (code) {
+            platformsFound.push(code);
+            nextCaptions[code] = v.caption || '';
+            const normalized = (v.hashtags || []).map((h: string) => (h.startsWith('#') ? h : `#${h}`));
+            if (normalized.length > 0) {
+              nextHashtags[code] = normalized.join(', ');
+            }
+            normalized.forEach((tag: string) => tagsSet.add(tag));
+          }
+        });
+
+        if (platformsFound.length > 0) {
+          setSelectedPlatforms(platformsFound);
+        }
+        setVariantCaptions(nextCaptions);
+        setVariantHashtags(nextHashtags);
+        if (!masterCaption.trim() && variants[0]?.caption) {
+          setMasterCaption(variants[0].caption);
+        }
+        if (tagsSet.size > 0) {
+          setMasterHashtags(Array.from(tagsSet).join(', '));
+        }
+        setFeedback({ type: 'success', message: `AI berhasil meracik konten otomatis untuk ${variants.length} platform sosial media sekaligus!` });
+      }
+    } catch (err: any) {
+      setFeedback({ type: 'error', message: err.response?.data?.message || 'Gagal meracik konten AI otomatis.' });
+    } finally {
+      setIsGeneratingAi(false);
+    }
+  };
+
+  const resetEditor = () => {
+    setEditingPostId(null);
+    setTitle('');
+    setMasterCaption('');
+    setMasterHashtags('#AwakAi, #SocialMedia');
+    setScheduledAt('');
+    setSelectedMediaIds([]);
+    setFirstComment('');
+    setVariantCaptions({
+      instagram: '',
+      tiktok: '',
+      linkedin: '',
+      facebook: '',
+      youtube: '',
+      telegram: '',
+    });
+    setVariantHashtags({
+      instagram: '',
+      tiktok: '',
+      linkedin: '',
+      facebook: '',
+      youtube: '',
+      telegram: '',
+    });
+    setFeedback(null);
+  };
 
   const togglePlatform = (code: string) => {
     if (selectedPlatforms.includes(code)) {
@@ -66,51 +292,88 @@ export const ContentComposerView: React.FC = () => {
     }
   };
 
+  const buildVariantsPayload = (hashtagsArr: string[]) =>
+    selectedPlatforms.map((code) => {
+      const customTags = variantHashtags[code]?.trim()
+        ? parseHashtagsInput(variantHashtags[code])
+        : hashtagsArr;
+      return {
+        platform_code: code,
+        caption: variantCaptions[code] || masterCaption,
+        hashtags: customTags,
+        specific_metadata: code === 'instagram' && firstComment.trim()
+          ? { first_comment: firstComment.trim() }
+          : {},
+      };
+    });
+
   const handleSavePost = async (actionStatus: 'draft' | 'pending_approval' | 'scheduled') => {
     if (!selectedBrandId) {
-      alert('Pilih brand terlebih dahulu.');
+      setFeedback({ type: 'error', message: 'Pilih brand terlebih dahulu.' });
+      return;
+    }
+    if (actionStatus === 'scheduled' && !scheduledAt) {
+      setFeedback({ type: 'error', message: 'Pilih tanggal dan waktu penjadwalan terlebih dahulu.' });
       return;
     }
 
     setIsSubmitting(true);
     setFeedback(null);
 
-    const hashtagsArr = masterHashtags.split(',').map((h) => h.trim()).filter(Boolean);
-
-    // Prepare platform variants payload
-    const variantsPayload = selectedPlatforms.map((code) => ({
-      platform_code: code,
-      caption: variantCaptions[code] || masterCaption,
-      hashtags: hashtagsArr,
-      specific_metadata: code === 'instagram' ? { first_comment: 'Link di bio!' } : {},
-    }));
+    const hashtagsArr = parseHashtagsInput(masterHashtags);
+    const variantsPayload = buildVariantsPayload(hashtagsArr);
 
     const payload = {
       brand_id: selectedBrandId,
       title: title || 'Kampanye Konten Baru',
       master_caption: masterCaption,
       master_hashtags: hashtagsArr,
-      status: actionStatus,
-      scheduled_at: actionStatus === 'scheduled' ? scheduledAt : null,
+      status: actionStatus === 'pending_approval' ? 'draft' : actionStatus,
+      scheduled_at: actionStatus === 'scheduled' ? new Date(scheduledAt).toISOString() : null,
       media_asset_ids: selectedMediaIds,
       variants: variantsPayload,
     };
 
     try {
-      const res = await api.post('/content/posts', payload);
+      const res = editingPostId
+        ? await api.put(`/content/posts/${editingPostId}`, payload)
+        : await api.post('/content/posts', payload);
+
       if (res.data.success) {
-        setFeedback(`Konten berhasil disimpan dengan status: ${actionStatus.toUpperCase()}!`);
+        const savedId = res.data.data?.id || editingPostId;
+        if (actionStatus === 'pending_approval' && savedId) {
+          await api.post(`/content/posts/${savedId}/submit-approval`);
+        }
+        setEditingPostId(savedId);
+        setFeedback({ type: 'success', message: `Konten berhasil disimpan dengan status: ${actionStatus.toUpperCase()}!` });
+        loadSavedPosts();
       }
     } catch (err: any) {
-      setFeedback(err.response?.data?.message || 'Gagal menyimpan konten.');
+      setFeedback({ type: 'error', message: err.response?.data?.message || 'Gagal menyimpan konten.' });
     } finally {
       setIsSubmitting(false);
     }
   };
 
+  const handleDeleteSavedPost = async (postId: string) => {
+    if (!window.confirm('Hapus draft/konten ini?')) return;
+    try {
+      await api.delete(`/content/posts/${postId}`);
+      if (editingPostId === postId) resetEditor();
+      loadSavedPosts();
+      setFeedback({ type: 'success', message: 'Konten berhasil dihapus.' });
+    } catch (err: any) {
+      setFeedback({ type: 'error', message: err.response?.data?.message || 'Gagal menghapus konten.' });
+    }
+  };
+
   const handlePublishNow = async () => {
     if (!selectedBrandId) {
-      alert('Pilih brand terlebih dahulu.');
+      setFeedback({ type: 'error', message: 'Pilih brand terlebih dahulu.' });
+      return;
+    }
+    if (selectedPlatforms.length === 0) {
+      setFeedback({ type: 'error', message: 'Pilih minimal satu target platform sebelum menerbitkan.' });
       return;
     }
 
@@ -122,33 +385,31 @@ export const ContentComposerView: React.FC = () => {
     setFeedback(null);
 
     try {
-      // 1. Fetch connected accounts for this brand
       const accRes = await api.get(`/social/accounts?brand_id=${selectedBrandId}`);
-      const connectedAccounts = accRes.data.data || [];
+      const connectedAccounts = (accRes.data.data || []).filter((a: any) => a.connection_status === 'connected');
 
       if (connectedAccounts.length === 0) {
-        setFeedback('Tidak ditemukan akun media sosial terhubung untuk Brand ini. Hubungkan akun di menu Akun Terhubung terlebih dahulu.');
+        setFeedback({ type: 'error', message: 'Tidak ditemukan akun media sosial terhubung untuk Brand ini. Hubungkan akun di menu Akun Terhubung terlebih dahulu.' });
         setIsSubmitting(false);
         return;
       }
 
-      // Filter accounts matching selected platforms if any
-      const matchingAccounts = selectedPlatforms.length > 0
-        ? connectedAccounts.filter((a: any) => selectedPlatforms.includes(a.platform_code))
-        : connectedAccounts;
+      const matchingAccounts = connectedAccounts.filter((a: any) => selectedPlatforms.includes(a.platform_code));
+      if (matchingAccounts.length === 0) {
+        setFeedback({
+          type: 'error',
+          message: `Belum ada akun terhubung untuk platform yang dipilih (${selectedPlatforms.join(', ')}). Hubungkan akun di menu Integrasi Sosmed.`,
+        });
+        setIsSubmitting(false);
+        return;
+      }
 
-      const targetAccountIds = (matchingAccounts.length > 0 ? matchingAccounts : connectedAccounts).map((a: any) => a.id);
+      const targetAccountIds = matchingAccounts.map((a: any) => a.id);
 
-      // 2. Save post with approved status
-      const hashtagsArr = masterHashtags.split(',').map((h) => h.trim()).filter(Boolean);
-      const variantsPayload = selectedPlatforms.map((code) => ({
-        platform_code: code,
-        caption: variantCaptions[code] || masterCaption,
-        hashtags: hashtagsArr,
-        specific_metadata: code === 'instagram' ? { first_comment: 'Link di bio!' } : {},
-      }));
+      const hashtagsArr = parseHashtagsInput(masterHashtags);
+      const variantsPayload = buildVariantsPayload(hashtagsArr);
 
-      const postRes = await api.post('/content/posts', {
+      const postPayload = {
         brand_id: selectedBrandId,
         title: title || 'Publikasi Instan',
         master_caption: masterCaption,
@@ -157,21 +418,29 @@ export const ContentComposerView: React.FC = () => {
         scheduled_at: new Date().toISOString(),
         media_asset_ids: selectedMediaIds,
         variants: variantsPayload,
-      });
+      };
+
+      const postRes = editingPostId
+        ? await api.put(`/content/posts/${editingPostId}`, postPayload)
+        : await api.post('/content/posts', postPayload);
 
       const postId = postRes.data.data.id;
 
-      // 3. Trigger Publish Now
       const pubRes = await api.post('/publishing/publish-now', {
         post_id: postId,
         target_account_ids: targetAccountIds,
       });
 
       if (pubRes.data.success) {
-        setFeedback(`Konten berhasil dimasukkan ke antrean publikasi (${targetAccountIds.length} saluran)! Cek progres di menu Monitor Antrean.`);
+        setEditingPostId(postId);
+        setFeedback({
+          type: 'success',
+          message: `Konten berhasil dimasukkan ke antrean publikasi (${targetAccountIds.length} saluran)! Cek progres di menu Monitor Antrean.`,
+        });
+        loadSavedPosts();
       }
     } catch (err: any) {
-      setFeedback(err.response?.data?.message || 'Gagal mempublikasikan konten secara instan.');
+      setFeedback({ type: 'error', message: err.response?.data?.message || 'Gagal mempublikasikan konten secara instan.' });
     } finally {
       setIsSubmitting(false);
     }
@@ -180,42 +449,100 @@ export const ContentComposerView: React.FC = () => {
   const selectedMediaAssets = availableMedia.filter((m) => selectedMediaIds.includes(m.id));
 
   return (
-    <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 pb-12">
-      {/* Left Column: Composer Controls (7 Cols) */}
-      <div className="lg:col-span-7 space-y-6">
-        {/* Brand & Campaign Title Card */}
-        <div className="bg-white p-6 rounded-2xl border border-slate-200 shadow-sm space-y-4">
-          <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
-            <div className="w-full sm:w-1/2">
-              <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1.5">
-                Pilih Brand
-              </label>
-              <select
-                value={selectedBrandId}
-                onChange={(e) => setSelectedBrandId(e.target.value)}
-                className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-xl text-xs font-bold text-navy-900 focus:outline-none focus:ring-2 focus:ring-brand-500"
+    <div className="space-y-6 pb-12">
+      {/* Draft & Revision Quick Switcher */}
+      {savedPosts.length > 0 && (
+        <div className="bg-white p-4 rounded-2xl border border-slate-200 shadow-sm">
+          <div className="flex items-center justify-between mb-2.5">
+            <span className="text-xs font-bold text-slate-700 uppercase tracking-wider flex items-center gap-1.5">
+              <FileText className="w-4 h-4 text-brand-600" />
+              <span>Konten Tersimpan &amp; Perlu Revisi ({savedPosts.length})</span>
+            </span>
+            <button
+              type="button"
+              onClick={resetEditor}
+              className="text-[11px] font-bold text-brand-600 hover:underline flex items-center gap-1"
+            >
+              <Plus className="w-3.5 h-3.5" />
+              <span>Buat Konten Baru</span>
+            </button>
+          </div>
+          <div className="flex gap-2 overflow-x-auto pb-1">
+            {savedPosts.map((p) => (
+              <div
+                key={p.id}
+                className={`flex items-center gap-2 px-3 py-1.5 rounded-xl border text-xs shrink-0 ${
+                  editingPostId === p.id ? 'border-brand-600 bg-brand-50 text-brand-800 font-bold' : 'border-slate-200 bg-slate-50 text-slate-700'
+                }`}
               >
-                {brands.map((b) => (
-                  <option key={b.id} value={b.id}>
-                    {b.name}
-                  </option>
-                ))}
-              </select>
+                <button type="button" onClick={() => loadPostIntoEditor(p)} className="text-left truncate max-w-[160px]">
+                  {p.title || 'Draft'} <span className="text-[10px] opacity-75">({p.status})</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleDeleteSavedPost(p.id)}
+                  title="Hapus"
+                  className="text-slate-400 hover:text-rose-600"
+                >
+                  <Trash2 className="w-3 h-3" />
+                </button>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
+        {/* Left Column: Composer Controls (7 Cols) */}
+        <div className="lg:col-span-7 space-y-6">
+          {/* Brand & Campaign Title Card */}
+          <div className="bg-white p-6 rounded-2xl border border-slate-200 shadow-sm space-y-4">
+            <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
+              <div className="w-full sm:w-1/2">
+                <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1.5">
+                  Pilih Brand
+                </label>
+                <select
+                  value={selectedBrandId}
+                  onChange={(e) => setSelectedBrandId(e.target.value)}
+                  className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-xl text-xs font-bold text-navy-900 focus:outline-none focus:ring-2 focus:ring-brand-500"
+                >
+                  {brands.map((b) => (
+                    <option key={b.id} value={b.id}>
+                      {b.name}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div className="w-full sm:w-1/2">
+                <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1.5">
+                  Judul Internal Kampanye
+                </label>
+                <input
+                  type="text"
+                  placeholder="Misal: Promo Akhir Pekan 12.12"
+                  value={title}
+                  onChange={(e) => setTitle(e.target.value)}
+                  className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-xl text-xs focus:outline-none focus:ring-2 focus:ring-brand-500"
+                />
+              </div>
             </div>
 
-            <div className="w-full sm:w-1/2">
-              <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1.5">
-                Judul Internal Kampanye
-              </label>
-              <input
-                type="text"
-                placeholder="Misal: Promo Akhir Pekan 12.12"
-                value={title}
-                onChange={(e) => setTitle(e.target.value)}
-                className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-xl text-xs focus:outline-none focus:ring-2 focus:ring-brand-500"
-              />
+            <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-100">
+              <span className="text-[11px] text-slate-500">
+                Ingin AI otomatis mengisi caption &amp; tagar untuk seluruh 6 platform?
+              </span>
+              <button
+                type="button"
+                onClick={handleAutoGenerateAllPlatforms}
+                disabled={isGeneratingAi}
+                className="px-3.5 py-1.5 rounded-xl bg-brand-50 border border-brand-200 text-brand-700 hover:bg-brand-100 text-xs font-bold flex items-center gap-1.5 disabled:opacity-50"
+              >
+                <Wand2 className="w-3.5 h-3.5" />
+                <span>{isGeneratingAi ? 'Meracik AI...' : 'Auto-Racik AI Semua 6 Sosmed'}</span>
+              </button>
             </div>
-          </div>
 
           {/* Platform Selector Buttons */}
           <div>
@@ -335,6 +662,39 @@ export const ContentComposerView: React.FC = () => {
                   placeholder={`Tulis caption khusus ${activeVariantTab} jika ingin berbeda dari master caption...`}
                   className="w-full p-3.5 bg-slate-50 border border-slate-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-brand-500"
                 />
+
+                <div className="mt-3">
+                  <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1">
+                    Hashtags Khusus {activeVariantTab} (Opsional)
+                  </label>
+                  <input
+                    type="text"
+                    value={variantHashtags[activeVariantTab] || ''}
+                    onChange={(e) =>
+                      setVariantHashtags({
+                        ...variantHashtags,
+                        [activeVariantTab]: e.target.value,
+                      })
+                    }
+                    placeholder="Kosongkan untuk memakai Hashtags Master"
+                    className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs focus:outline-none focus:ring-2 focus:ring-brand-500"
+                  />
+                </div>
+
+                {activeVariantTab === 'instagram' && (
+                  <div className="mt-3">
+                    <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1">
+                      Komentar Pertama Otomatis (First Comment IG, Opsional)
+                    </label>
+                    <input
+                      type="text"
+                      value={firstComment}
+                      onChange={(e) => setFirstComment(e.target.value)}
+                      placeholder="Misal: Cek tautan produk resmi di bio kami!"
+                      className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs focus:outline-none focus:ring-2 focus:ring-brand-500"
+                    />
+                  </div>
+                )}
               </div>
             )}
           </div>
@@ -363,15 +723,23 @@ export const ContentComposerView: React.FC = () => {
                       setSelectedMediaIds([...selectedMediaIds, media.id]);
                     }
                   }}
-                  className={`w-20 h-20 rounded-xl relative cursor-pointer border-2 overflow-hidden flex-shrink-0 transition-all ${
+                  className={`w-20 h-20 rounded-xl relative cursor-pointer border-2 overflow-hidden flex-shrink-0 transition-all bg-slate-100 ${
                     isSelected ? 'border-brand-600 ring-2 ring-brand-500/20' : 'border-slate-200 opacity-60 hover:opacity-100'
                   }`}
                 >
-                  <img
-                    src={media.thumbnail_url || media.original_file_url}
-                    alt={media.original_filename}
-                    className="w-full h-full object-cover"
-                  />
+                  {media.mime_type?.startsWith('video/') && !media.thumbnail_url ? (
+                    <video
+                      src={media.original_file_url}
+                      muted
+                      className="w-full h-full object-cover"
+                    />
+                  ) : (
+                    <img
+                      src={media.thumbnail_url || media.original_file_url}
+                      alt={media.original_filename}
+                      className="w-full h-full object-cover"
+                    />
+                  )}
                   {isSelected && (
                     <div className="absolute top-1 right-1 bg-brand-600 text-white rounded-full p-0.5">
                       <CheckCircle2 className="w-3 h-3" />
@@ -385,9 +753,15 @@ export const ContentComposerView: React.FC = () => {
 
         {/* Action Buttons & Feedback */}
         {feedback && (
-          <div className="p-3.5 bg-emerald-50 border border-emerald-200 text-emerald-800 rounded-xl text-xs font-semibold flex items-center space-x-2">
-            <CheckCircle2 className="w-4 h-4 text-emerald-600" />
-            <span>{feedback}</span>
+          <div
+            className={`p-3.5 rounded-xl text-xs font-semibold flex items-center space-x-2 border ${
+              feedback.type === 'error'
+                ? 'bg-rose-50 border-rose-200 text-rose-800'
+                : 'bg-emerald-50 border-emerald-200 text-emerald-800'
+            }`}
+          >
+            <CheckCircle2 className={`w-4 h-4 shrink-0 ${feedback.type === 'error' ? 'text-rose-600' : 'text-emerald-600'}`} />
+            <span>{feedback.message}</span>
           </div>
         )}
 
@@ -437,12 +811,12 @@ export const ContentComposerView: React.FC = () => {
 
       {/* Right Column: Live Social Media Preview (5 Cols) */}
       <div className="lg:col-span-5 space-y-4">
-        <div className="bg-white p-4 rounded-2xl border border-slate-200 shadow-sm flex items-center justify-between">
-          <span className="text-xs font-bold text-slate-600 uppercase tracking-wider">
-            Live Preview Platform
+        <div className="bg-white p-4 rounded-2xl border border-slate-200 shadow-sm space-y-2">
+          <span className="text-xs font-bold text-slate-600 uppercase tracking-wider block">
+            Live Preview Platform (6 Sosmed)
           </span>
-          <div className="flex items-center space-x-1.5">
-            {['instagram', 'tiktok', 'linkedin'].map((plat) => (
+          <div className="flex flex-wrap items-center gap-1.5">
+            {['instagram', 'facebook', 'youtube', 'tiktok', 'linkedin', 'telegram'].map((plat) => (
               <button
                 key={plat}
                 onClick={() => setActivePreviewPlatform(plat)}
@@ -459,122 +833,206 @@ export const ContentComposerView: React.FC = () => {
         </div>
 
         {/* Simulated Social Preview Box */}
-        <div className="bg-white rounded-3xl border border-slate-300/80 shadow-lg overflow-hidden max-w-sm mx-auto">
-          {/* Instagram Post Simulator */}
-          {activePreviewPlatform === 'instagram' && (
-            <div>
-              {/* Header */}
-              <div className="p-3 flex items-center justify-between border-b border-slate-100">
-                <div className="flex items-center space-x-2.5">
-                  <div className="w-8 h-8 rounded-full bg-gradient-to-tr from-amber-500 to-pink-500 p-0.5">
-                    <div className="w-full h-full rounded-full bg-white flex items-center justify-center text-[10px] font-bold">
-                      {brands.find((b) => b.id === selectedBrandId)?.name?.substring(0, 2) || 'AW'}
-                    </div>
-                  </div>
-                  <div>
-                    <div className="text-xs font-bold text-slate-900 leading-tight">
-                      {brands.find((b) => b.id === selectedBrandId)?.slug || 'awak.brand'}
-                    </div>
-                    <span className="text-[10px] text-slate-400">Sponsored • AwakAi Engine</span>
-                  </div>
-                </div>
-                <MoreHorizontal className="w-4 h-4 text-slate-500" />
-              </div>
+        {(() => {
+          const selectedBrand = brands.find((b) => b.id === selectedBrandId);
+          const brandName = selectedBrand?.name || 'Brand Terpilih';
+          const brandSlug = selectedBrand?.slug || 'brand';
+          const brandInitials = brandName.substring(0, 2).toUpperCase();
+          const firstAsset = selectedMediaAssets[0];
+          const isVideoAsset = Boolean(firstAsset?.mime_type?.startsWith('video/'));
+          const activeHashtags = variantHashtags[activePreviewPlatform] || masterHashtags;
 
-              {/* Media Asset Preview */}
-              <div className="aspect-square bg-slate-100 flex items-center justify-center overflow-hidden">
-                {selectedMediaAssets.length > 0 ? (
-                  <img
-                    src={selectedMediaAssets[0].original_file_url}
-                    alt="Preview"
-                    className="w-full h-full object-cover"
-                  />
-                ) : (
-                  <div className="text-center p-6 text-slate-400">
-                    <ImageIcon className="w-12 h-12 mx-auto mb-2 text-slate-300" />
-                    <span className="text-xs font-semibold">Pilih media dari pustaka</span>
-                  </div>
-                )}
-              </div>
-
-              {/* Action Bar */}
-              <div className="p-3">
-                <div className="flex items-center justify-between mb-2">
-                  <div className="flex items-center space-x-3 text-slate-800">
-                    <Heart className="w-5 h-5 hover:text-red-500 cursor-pointer" />
-                    <MessageSquare className="w-5 h-5 cursor-pointer" />
-                    <Send className="w-5 h-5 cursor-pointer" />
-                  </div>
-                  <Bookmark className="w-5 h-5 text-slate-800 cursor-pointer" />
-                </div>
-                <div className="text-xs font-bold text-slate-900 mb-1">1,248 likes</div>
-                <div className="text-xs text-slate-800 leading-relaxed">
-                  <span className="font-bold mr-1.5">
-                    {brands.find((b) => b.id === selectedBrandId)?.slug || 'awak.brand'}
-                  </span>
-                  {variantCaptions['instagram'] || masterCaption || 'Tulis caption pada editor di sebelah kiri...'}
-                </div>
-                <div className="text-xs text-brand-600 font-semibold mt-1">
-                  {masterHashtags}
-                </div>
-                <div className="text-[10px] text-slate-400 uppercase mt-2">2 hours ago</div>
-              </div>
-            </div>
-          )}
-
-          {/* TikTok Post Simulator */}
-          {activePreviewPlatform === 'tiktok' && (
-            <div className="bg-black text-white aspect-[9/16] relative flex flex-col justify-between p-4 overflow-hidden rounded-3xl">
-              {selectedMediaAssets.length > 0 ? (
-                <img
-                  src={selectedMediaAssets[0].original_file_url}
-                  alt="TikTok Preview"
-                  className="absolute inset-0 w-full h-full object-cover opacity-80"
+          const renderPreviewMedia = (className: string) => {
+            if (!firstAsset) return null;
+            if (isVideoAsset && !firstAsset.thumbnail_url) {
+              return (
+                <video
+                  src={firstAsset.original_file_url}
+                  controls
+                  muted
+                  className={className}
                 />
-              ) : (
-                <div className="absolute inset-0 flex items-center justify-center text-slate-500 text-xs">
-                  Pratinjau Video 9:16
-                </div>
-              )}
-              <div className="relative z-10 text-xs font-bold">TikTok Feed</div>
-              <div className="relative z-10 space-y-2">
-                <div className="font-bold text-sm">@{brands.find((b) => b.id === selectedBrandId)?.slug || 'awak_brand'}</div>
-                <p className="text-xs line-clamp-3">
-                  {variantCaptions['tiktok'] || masterCaption || 'Caption postingan TikTok...'}
-                </p>
-                <div className="text-[11px] text-brand-300 font-semibold">{masterHashtags}</div>
-              </div>
-            </div>
-          )}
+              );
+            }
+            return (
+              <img
+                src={firstAsset.thumbnail_url || firstAsset.original_file_url}
+                alt={firstAsset.original_filename || 'Preview'}
+                className={className}
+              />
+            );
+          };
 
-          {/* LinkedIn Post Simulator */}
-          {activePreviewPlatform === 'linkedin' && (
-            <div className="p-4 space-y-3 text-slate-900 text-xs">
-              <div className="flex items-center space-x-2">
-                <div className="w-10 h-10 rounded-md bg-blue-700 text-white font-bold flex items-center justify-center">
-                  IN
-                </div>
+          return (
+            <div className="bg-white rounded-3xl border border-slate-300/80 shadow-lg overflow-hidden max-w-sm mx-auto">
+              {/* Instagram Post Simulator */}
+              {activePreviewPlatform === 'instagram' && (
                 <div>
-                  <div className="font-bold text-sm">{brands.find((b) => b.id === selectedBrandId)?.name || 'Company Name'}</div>
-                  <div className="text-[10px] text-slate-400">12,500 followers • Promoted</div>
+                  <div className="p-3 flex items-center justify-between border-b border-slate-100">
+                    <div className="flex items-center space-x-2.5">
+                      <div className="w-8 h-8 rounded-full bg-gradient-to-tr from-amber-500 to-pink-500 p-0.5">
+                        <div className="w-full h-full rounded-full bg-white flex items-center justify-center text-[10px] font-bold">
+                          {brandInitials}
+                        </div>
+                      </div>
+                      <div>
+                        <div className="text-xs font-bold text-slate-900 leading-tight">{brandSlug}</div>
+                        <span className="text-[10px] text-slate-400">{brandName} • Pratinjau Feed</span>
+                      </div>
+                    </div>
+                    <MoreHorizontal className="w-4 h-4 text-slate-500" />
+                  </div>
+
+                  <div className="aspect-square bg-slate-100 flex items-center justify-center overflow-hidden">
+                    {firstAsset ? (
+                      renderPreviewMedia('w-full h-full object-cover')
+                    ) : (
+                      <div className="text-center p-6 text-slate-400">
+                        <ImageIcon className="w-12 h-12 mx-auto mb-2 text-slate-300" />
+                        <span className="text-xs font-semibold">Pilih media dari pustaka</span>
+                      </div>
+                    )}
+                  </div>
+
+                  <div className="p-3">
+                    <div className="flex items-center justify-between mb-2">
+                      <div className="flex items-center space-x-3 text-slate-800">
+                        <Heart className="w-5 h-5" />
+                        <MessageSquare className="w-5 h-5" />
+                        <Send className="w-5 h-5" />
+                      </div>
+                      <Bookmark className="w-5 h-5 text-slate-800" />
+                    </div>
+                    <div className="text-xs text-slate-800 leading-relaxed whitespace-pre-line">
+                      <span className="font-bold mr-1.5">{brandSlug}</span>
+                      {variantCaptions['instagram'] || masterCaption || 'Tulis caption pada editor di sebelah kiri...'}
+                    </div>
+                    {activeHashtags && (
+                      <div className="text-xs text-brand-600 font-semibold mt-1">{activeHashtags}</div>
+                    )}
+                    {firstComment.trim() && (
+                      <div className="text-[11px] text-slate-500 mt-1.5 pt-1.5 border-t border-slate-100">
+                        <span className="font-bold text-slate-700 mr-1">{brandSlug}:</span>
+                        {firstComment}
+                      </div>
+                    )}
+                    <div className="text-[10px] text-slate-400 uppercase mt-2">
+                      {scheduledAt ? `Dijadwalkan: ${new Date(scheduledAt).toLocaleString('id-ID')}` : 'Pratinjau Draf'}
+                    </div>
+                  </div>
                 </div>
-              </div>
-              <p className="leading-relaxed whitespace-pre-line">
-                {variantCaptions['linkedin'] || masterCaption || 'Pratinjau postingan resmi di LinkedIn...'}
-              </p>
-              <div className="text-brand-700 font-semibold">{masterHashtags}</div>
-              {selectedMediaAssets.length > 0 && (
-                <div className="rounded-lg overflow-hidden border border-slate-200 aspect-video">
-                  <img
-                    src={selectedMediaAssets[0].original_file_url}
-                    alt="LinkedIn"
-                    className="w-full h-full object-cover"
-                  />
+              )}
+
+              {/* TikTok Post Simulator */}
+              {activePreviewPlatform === 'tiktok' && (
+                <div className="bg-black text-white aspect-[9/16] relative flex flex-col justify-between p-4 overflow-hidden rounded-3xl">
+                  {firstAsset ? (
+                    renderPreviewMedia('absolute inset-0 w-full h-full object-cover opacity-80')
+                  ) : (
+                    <div className="absolute inset-0 flex items-center justify-center text-slate-500 text-xs">
+                      Pratinjau Video 9:16
+                    </div>
+                  )}
+                  <div className="relative z-10 text-xs font-bold">TikTok Feed</div>
+                  <div className="relative z-10 space-y-2">
+                    <div className="font-bold text-sm">@{brandSlug}</div>
+                    <p className="text-xs line-clamp-3 whitespace-pre-line">
+                      {variantCaptions['tiktok'] || masterCaption || 'Caption postingan TikTok...'}
+                    </p>
+                    <div className="text-[11px] text-brand-300 font-semibold">{activeHashtags}</div>
+                  </div>
+                </div>
+              )}
+
+              {/* LinkedIn Post Simulator */}
+              {activePreviewPlatform === 'linkedin' && (
+                <div className="p-4 space-y-3 text-slate-900 text-xs">
+                  <div className="flex items-center space-x-2">
+                    <div className="w-10 h-10 rounded-md bg-blue-700 text-white font-bold flex items-center justify-center">
+                      {brandInitials}
+                    </div>
+                    <div>
+                      <div className="font-bold text-sm">{brandName}</div>
+                      <div className="text-[10px] text-slate-400">Halaman Bisnis Resmi • Pratinjau</div>
+                    </div>
+                  </div>
+                  <p className="leading-relaxed whitespace-pre-line">
+                    {variantCaptions['linkedin'] || masterCaption || 'Pratinjau postingan resmi di LinkedIn...'}
+                  </p>
+                  <div className="text-brand-700 font-semibold">{activeHashtags}</div>
+                  {firstAsset && (
+                    <div className="rounded-lg overflow-hidden border border-slate-200 aspect-video">
+                      {renderPreviewMedia('w-full h-full object-cover')}
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {/* Facebook Post Simulator */}
+              {activePreviewPlatform === 'facebook' && (
+                <div className="p-4 space-y-3 text-slate-900 text-xs">
+                  <div className="flex items-center space-x-2">
+                    <div className="w-9 h-9 rounded-full bg-blue-600 text-white font-bold flex items-center justify-center">
+                      {brandInitials}
+                    </div>
+                    <div>
+                      <div className="font-bold text-sm">{brandName}</div>
+                      <div className="text-[10px] text-slate-400">Pratinjau Halaman • Publik</div>
+                    </div>
+                  </div>
+                  <p className="leading-relaxed whitespace-pre-line">
+                    {variantCaptions['facebook'] || masterCaption || 'Pratinjau postingan Facebook Page...'}
+                  </p>
+                  <div className="text-blue-600 font-semibold">{activeHashtags}</div>
+                  {firstAsset && (
+                    <div className="rounded-lg overflow-hidden border border-slate-200 aspect-video">
+                      {renderPreviewMedia('w-full h-full object-cover')}
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {/* YouTube Post / Shorts Simulator */}
+              {activePreviewPlatform === 'youtube' && (
+                <div className="p-4 space-y-3 text-slate-900 text-xs">
+                  <div className="rounded-xl overflow-hidden bg-slate-900 aspect-video flex items-center justify-center text-white relative">
+                    {firstAsset ? (
+                      renderPreviewMedia('w-full h-full object-cover opacity-85')
+                    ) : (
+                      <Youtube className="w-10 h-10 text-red-500" />
+                    )}
+                  </div>
+                  <div className="font-bold text-sm text-navy-900">{title || 'Judul Video / YouTube Shorts'}</div>
+                  <p className="leading-relaxed whitespace-pre-line text-slate-600">
+                    {variantCaptions['youtube'] || masterCaption || 'Deskripsi video YouTube...'}
+                  </p>
+                  <div className="text-red-600 font-semibold">{activeHashtags}</div>
+                </div>
+              )}
+
+              {/* Telegram Channel Simulator */}
+              {activePreviewPlatform === 'telegram' && (
+                <div className="p-4 bg-sky-50/70 space-y-2 text-slate-900 text-xs">
+                  <div className="bg-white rounded-2xl p-3.5 border border-sky-100 shadow-sm space-y-2">
+                    <div className="font-bold text-sky-700 text-[11px]">
+                      📢 {brandName}
+                    </div>
+                    {firstAsset && (
+                      <div className="rounded-xl overflow-hidden border border-slate-200 aspect-video">
+                        {renderPreviewMedia('w-full h-full object-cover')}
+                      </div>
+                    )}
+                    <p className="leading-relaxed whitespace-pre-line">
+                      {variantCaptions['telegram'] || masterCaption || 'Pesan siaran Telegram...'}
+                    </p>
+                    <div className="text-sky-600 font-semibold">{activeHashtags}</div>
+                  </div>
                 </div>
               )}
             </div>
-          )}
-        </div>
+          );
+        })()}
+      </div>
       </div>
     </div>
   );

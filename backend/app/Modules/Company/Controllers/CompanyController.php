@@ -58,9 +58,16 @@ class CompanyController extends Controller
     {
         $user = $request->user();
 
-        $companies = $user->companies()
-            ->wherePivot('status', 'active')
-            ->get(['companies.id', 'companies.name', 'companies.slug', 'companies.logo_url', 'companies.timezone']);
+        if ($user->isSuperAdmin()) {
+            $companies = \App\Modules\Company\Models\Company::where('status', 'active')
+                ->orderBy('created_at', 'asc')
+                ->get(['id', 'name', 'slug', 'logo_url', 'timezone']);
+        } else {
+            $companies = $user->companies()
+                ->where('companies.status', 'active')
+                ->wherePivot('status', 'active')
+                ->get(['companies.id', 'companies.name', 'companies.slug', 'companies.logo_url', 'companies.timezone']);
+        }
 
         return ApiResponse::success(
             data: $companies,

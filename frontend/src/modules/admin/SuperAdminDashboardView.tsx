@@ -125,7 +125,7 @@ export const SuperAdminDashboardView: React.FC = () => {
 
   const [loading, setLoading] = useState<boolean>(true);
   const [actionLoading, setActionLoading] = useState<boolean>(false);
-  const [feedback, setFeedback] = useState<string | null>(null);
+  const [feedback, setFeedback] = useState<{ type: 'success' | 'error'; message: string } | null>(null);
 
   // Tenant search & override modal
   const [tenantSearch, setTenantSearch] = useState<string>('');
@@ -137,8 +137,14 @@ export const SuperAdminDashboardView: React.FC = () => {
   const [selectedTicket, setSelectedTicket] = useState<AdminTicketItem | null>(null);
   const [replyMessage, setReplyMessage] = useState<string>('');
 
+  // CMS editing modal
+  const [editingCms, setEditingCms] = useState<CmsSectionItem | null>(null);
+  const [cmsTitle, setCmsTitle] = useState<string>('');
+  const [cmsPayloadJson, setCmsPayloadJson] = useState<string>('{}');
+  const [cmsIsActive, setCmsIsActive] = useState<boolean>(true);
+
   // OAuth master credential state
-  const [oauthPlatform, setOauthPlatform] = useState<string>('meta');
+  const [oauthPlatform, setOauthPlatform] = useState<string>('instagram');
   const [clientId, setClientId] = useState<string>('');
   const [clientSecret, setClientSecret] = useState<string>('');
 
@@ -184,7 +190,7 @@ export const SuperAdminDashboardView: React.FC = () => {
         is_active: true,
       });
       if (res.data.success) {
-        setFeedback(`Master API Key [${selectedAiProvider.toUpperCase()}] berhasil disimpan dan dienkripsi AES-256.`);
+        setFeedback({ type: 'success', message: `Master API Key [${selectedAiProvider.toUpperCase()}] berhasil disimpan dan dienkripsi AES-256.` });
         setAiApiKey('');
         const refreshed = await api.get('/admin/ai-providers');
         if (refreshed.data.success) {
@@ -192,7 +198,7 @@ export const SuperAdminDashboardView: React.FC = () => {
         }
       }
     } catch (err: any) {
-      setFeedback('Gagal menyimpan API Key AI.');
+      setFeedback({ type: 'error', message: err.response?.data?.message || 'Gagal menyimpan API Key AI.' });
     } finally {
       setActionLoading(false);
     }
@@ -205,10 +211,10 @@ export const SuperAdminDashboardView: React.FC = () => {
       const res = await api.put(`/admin/companies/${tenantId}/status`, { status: newStatus });
       if (res.data.success) {
         setTenants(tenants.map(t => t.id === tenantId ? { ...t, status: newStatus } : t));
-        setFeedback(`Status tenant berhasil diubah menjadi ${newStatus}.`);
+        setFeedback({ type: 'success', message: `Status tenant berhasil diubah menjadi ${newStatus}.` });
       }
-    } catch {
-      alert('Gagal mengubah status tenant.');
+    } catch (err: any) {
+      setFeedback({ type: 'error', message: err.response?.data?.message || 'Gagal mengubah status tenant.' });
     } finally {
       setActionLoading(false);
       setTimeout(() => setFeedback(null), 4000);
@@ -227,12 +233,12 @@ export const SuperAdminDashboardView: React.FC = () => {
       });
 
       if (res.data.success) {
-        setFeedback(`Kuota penggunaan tenant [${selectedTenantForQuota.name}] berhasil di-override.`);
+        setFeedback({ type: 'success', message: `Kuota penggunaan tenant [${selectedTenantForQuota.name}] berhasil di-override.` });
         setSelectedTenantForQuota(null);
         fetchInitialData();
       }
-    } catch {
-      alert('Gagal memperbarui kuota tenant.');
+    } catch (err: any) {
+      setFeedback({ type: 'error', message: err.response?.data?.message || 'Gagal memperbarui kuota tenant.' });
     } finally {
       setActionLoading(false);
       setTimeout(() => setFeedback(null), 4000);
@@ -248,10 +254,10 @@ export const SuperAdminDashboardView: React.FC = () => {
 
       if (res.data.success) {
         setFlags(flags.map(f => f.name === name ? { ...f, is_globally_enabled: !currentState } : f));
-        setFeedback(`Feature flag [${name}] berhasil diubah.`);
+        setFeedback({ type: 'success', message: `Feature flag [${name}] berhasil diubah.` });
       }
-    } catch {
-      alert('Gagal mengubah feature flag.');
+    } catch (err: any) {
+      setFeedback({ type: 'error', message: err.response?.data?.message || 'Gagal mengubah feature flag.' });
     } finally {
       setActionLoading(false);
       setTimeout(() => setFeedback(null), 4000);
@@ -269,13 +275,13 @@ export const SuperAdminDashboardView: React.FC = () => {
       });
 
       if (res.data.success) {
-        setFeedback('Balasan staf berhasil dikirimkan.');
+        setFeedback({ type: 'success', message: 'Balasan staf berhasil dikirimkan.' });
         setReplyMessage('');
         fetchInitialData();
         setSelectedTicket(null);
       }
-    } catch {
-      alert('Gagal mengirim balasan tiket.');
+    } catch (err: any) {
+      setFeedback({ type: 'error', message: err.response?.data?.message || 'Gagal mengirim balasan tiket.' });
     } finally {
       setActionLoading(false);
       setTimeout(() => setFeedback(null), 4000);
@@ -288,10 +294,10 @@ export const SuperAdminDashboardView: React.FC = () => {
       const res = await api.put(`/admin/tickets/${ticketId}/status`, { status });
       if (res.data.success) {
         setTickets(tickets.map(t => t.id === ticketId ? { ...t, status } : t));
-        setFeedback(`Status tiket diubah ke ${status}.`);
+        setFeedback({ type: 'success', message: `Status tiket diubah ke ${status}.` });
       }
-    } catch {
-      alert('Gagal memperbarui status tiket.');
+    } catch (err: any) {
+      setFeedback({ type: 'error', message: err.response?.data?.message || 'Gagal memperbarui status tiket.' });
     } finally {
       setActionLoading(false);
       setTimeout(() => setFeedback(null), 4000);
@@ -309,12 +315,57 @@ export const SuperAdminDashboardView: React.FC = () => {
       });
 
       if (res.data.success) {
-        setFeedback(`Kredensial master ${oauthPlatform} berhasil disimpan dan dienkripsi AES-256.`);
+        setFeedback({ type: 'success', message: `Kredensial master ${oauthPlatform} berhasil disimpan dan dienkripsi AES-256.` });
         setClientId('');
         setClientSecret('');
       }
+    } catch (err: any) {
+      setFeedback({ type: 'error', message: err.response?.data?.message || 'Gagal menyimpan kredensial.' });
+    } finally {
+      setActionLoading(false);
+      setTimeout(() => setFeedback(null), 4000);
+    }
+  };
+
+  const openEditCms = (section: CmsSectionItem) => {
+    setEditingCms(section);
+    setCmsTitle(section.title || '');
+    setCmsPayloadJson(JSON.stringify(section.content_payload ?? {}, null, 2));
+    setCmsIsActive(Boolean(section.is_active));
+  };
+
+  const handleSaveCmsSection = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editingCms) return;
+
+    let parsedPayload: Record<string, any>;
+    try {
+      parsedPayload = JSON.parse(cmsPayloadJson || '{}');
     } catch {
-      alert('Gagal menyimpan kredensial.');
+      setFeedback({ type: 'error', message: 'Format JSON Content Payload tidak valid.' });
+      return;
+    }
+
+    setActionLoading(true);
+    try {
+      const res = await api.put(`/admin/cms/sections/${editingCms.section_key}`, {
+        title: cmsTitle,
+        content_payload: parsedPayload,
+        is_active: cmsIsActive,
+      });
+      if (res.data.success) {
+        setCmsSections((prev) =>
+          prev.map((s) =>
+            s.section_key === editingCms.section_key
+              ? { ...s, title: cmsTitle, content_payload: parsedPayload, is_active: cmsIsActive }
+              : s
+          )
+        );
+        setFeedback({ type: 'success', message: `CMS Section [${editingCms.section_key}] berhasil diperbarui.` });
+        setEditingCms(null);
+      }
+    } catch (err: any) {
+      setFeedback({ type: 'error', message: err.response?.data?.message || 'Gagal menyimpan CMS section.' });
     } finally {
       setActionLoading(false);
       setTimeout(() => setFeedback(null), 4000);
@@ -361,12 +412,21 @@ export const SuperAdminDashboardView: React.FC = () => {
 
       {/* Feedback Toast */}
       {feedback && (
-        <div className="bg-emerald-50 border border-emerald-200 text-emerald-800 px-4 py-3 rounded-2xl text-xs font-semibold flex items-center justify-between animate-fade-in shadow-sm">
+        <div
+          className={`px-4 py-3 rounded-2xl text-xs font-semibold flex items-center justify-between animate-fade-in shadow-sm border ${
+            feedback.type === 'error'
+              ? 'bg-rose-50 border-rose-200 text-rose-800'
+              : 'bg-emerald-50 border-emerald-200 text-emerald-800'
+          }`}
+        >
           <div className="flex items-center gap-2">
-            <CheckCircle2 className="w-4 h-4 text-emerald-600" />
-            <span>{feedback}</span>
+            <CheckCircle2 className={`w-4 h-4 ${feedback.type === 'error' ? 'text-rose-600' : 'text-emerald-600'}`} />
+            <span>{feedback.message}</span>
           </div>
-          <button onClick={() => setFeedback(null)} className="font-bold text-emerald-700 hover:text-emerald-900">
+          <button
+            onClick={() => setFeedback(null)}
+            className={`font-bold ${feedback.type === 'error' ? 'text-rose-700 hover:text-rose-900' : 'text-emerald-700 hover:text-emerald-900'}`}
+          >
             ×
           </button>
         </div>
@@ -380,7 +440,7 @@ export const SuperAdminDashboardView: React.FC = () => {
           { key: 'health', label: 'System Health', icon: Server },
           { key: 'flags', label: 'Feature Flags', icon: Flag },
           { key: 'credentials', label: 'Kredensial Master', icon: ShieldAlert },
-          { key: 'tickets', label: `Helpdesk (${tickets.filter(t => t.status === 'open').length})`, icon: MessageSquare },
+          { key: 'tickets', label: `Helpdesk (${kpis?.pending_tickets ?? tickets.filter(t => t.status === 'open' || t.status === 'in_progress').length})`, icon: MessageSquare },
           { key: 'cms', label: 'CMS Landing Page', icon: Layers },
         ].map(tab => (
           <button
@@ -435,7 +495,9 @@ export const SuperAdminDashboardView: React.FC = () => {
                 <span>{kpis.total_users.toLocaleString('id-ID')}</span>
                 <Users className="w-6 h-6 text-violet-500 bg-violet-50 p-1 rounded-lg" />
               </div>
-              <span className="text-[11px] text-slate-400 font-medium mt-1 block">AI Credits: {kpis.total_ai_credits_used.toLocaleString('id-ID')}</span>
+              <span className="text-[11px] text-slate-400 font-medium mt-1 block">
+                AI Credits: {kpis.total_ai_credits_used.toLocaleString('id-ID')} • Tiket Terbuka: {kpis.pending_tickets}
+              </span>
             </div>
           </div>
         </div>
@@ -703,7 +765,8 @@ export const SuperAdminDashboardView: React.FC = () => {
                   onChange={e => setOauthPlatform(e.target.value)}
                   className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs focus:ring-2 focus:ring-brand-500 outline-none"
                 >
-                  <option value="meta">Meta / Instagram / Facebook</option>
+                  <option value="instagram">Instagram Business (Meta OAuth)</option>
+                  <option value="facebook">Facebook Pages (Meta OAuth)</option>
                   <option value="youtube">YouTube (Google OAuth)</option>
                   <option value="tiktok">TikTok Content Posting API</option>
                   <option value="linkedin">LinkedIn Share API</option>
@@ -800,16 +863,92 @@ export const SuperAdminDashboardView: React.FC = () => {
           <h3 className="text-base font-bold text-navy-900">Landing Page CMS Sections</h3>
           <div className="divide-y divide-slate-100">
             {cmsSections.map(s => (
-              <div key={s.id} className="py-3.5 flex items-center justify-between">
-                <div>
+              <div key={s.id} className="py-3.5 flex items-center justify-between gap-4">
+                <div className="min-w-0">
                   <div className="font-mono text-xs font-bold text-brand-600 uppercase">{s.section_key}</div>
-                  <div className="text-xs font-bold text-navy-900">{s.title}</div>
+                  <div className="text-xs font-bold text-navy-900 truncate">{s.title}</div>
+                  {s.content_payload?.subtitle && (
+                    <div className="text-[11px] text-slate-500 truncate mt-0.5">{s.content_payload.subtitle}</div>
+                  )}
                 </div>
-                <span className="px-2.5 py-1 rounded-full bg-emerald-50 text-emerald-700 text-[10px] font-bold">
-                  Aktif
-                </span>
+                <div className="flex items-center gap-2 shrink-0">
+                  <span
+                    className={`px-2.5 py-1 rounded-full text-[10px] font-bold ${
+                      s.is_active ? 'bg-emerald-50 text-emerald-700' : 'bg-slate-100 text-slate-500'
+                    }`}
+                  >
+                    {s.is_active ? 'Aktif' : 'Nonaktif'}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => openEditCms(s)}
+                    className="px-3 py-1.5 rounded-xl border border-slate-200 hover:bg-slate-50 text-xs font-bold text-slate-700"
+                  >
+                    Edit
+                  </button>
+                </div>
               </div>
             ))}
+          </div>
+        </div>
+      )}
+
+      {/* CMS Edit Modal */}
+      {editingCms && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-navy-950/60 backdrop-blur-sm p-4">
+          <div className="bg-white rounded-3xl max-w-md w-full p-6 shadow-2xl border border-slate-100 animate-fade-in">
+            <h4 className="text-sm font-bold text-navy-900 mb-1">Edit CMS Section</h4>
+            <p className="text-xs font-mono text-brand-600 uppercase mb-4">{editingCms.section_key}</p>
+
+            <form onSubmit={handleSaveCmsSection} className="space-y-3">
+              <div>
+                <label className="text-xs font-bold text-slate-700 block mb-1">Judul Section</label>
+                <input
+                  type="text"
+                  required
+                  value={cmsTitle}
+                  onChange={e => setCmsTitle(e.target.value)}
+                  className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs"
+                />
+              </div>
+
+              <div>
+                <label className="text-xs font-bold text-slate-700 block mb-1">Content Payload (JSON)</label>
+                <textarea
+                  rows={8}
+                  value={cmsPayloadJson}
+                  onChange={e => setCmsPayloadJson(e.target.value)}
+                  className="w-full px-3 py-2 rounded-xl border border-slate-200 text-[11px] font-mono"
+                />
+              </div>
+
+              <label className="flex items-center gap-2 text-xs font-semibold text-slate-700 cursor-pointer pt-1">
+                <input
+                  type="checkbox"
+                  checked={cmsIsActive}
+                  onChange={e => setCmsIsActive(e.target.checked)}
+                  className="rounded border-slate-300 text-brand-600"
+                />
+                <span>Tampilkan di Landing Page Publik</span>
+              </label>
+
+              <div className="flex gap-2 pt-3">
+                <button
+                  type="button"
+                  onClick={() => setEditingCms(null)}
+                  className="flex-1 py-2 rounded-xl border border-slate-200 text-xs font-bold text-slate-600"
+                >
+                  Batal
+                </button>
+                <button
+                  type="submit"
+                  disabled={actionLoading}
+                  className="flex-1 py-2 rounded-xl bg-brand-600 hover:bg-brand-700 text-white text-xs font-bold"
+                >
+                  Simpan CMS
+                </button>
+              </div>
+            </form>
           </div>
         </div>
       )}

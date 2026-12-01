@@ -20,8 +20,16 @@ class SupportTicketService
     public function generateTicketNumber(): string
     {
         $prefix = 'TCK-' . Carbon::now()->format('Ym');
-        $count = SupportTicket::where('ticket_number', 'LIKE', "{$prefix}-%")->count();
-        $sequence = str_pad((string) ($count + 1), 4, '0', STR_PAD_LEFT);
+        $lastNumber = SupportTicket::withoutGlobalScopes()
+            ->where('ticket_number', 'LIKE', "{$prefix}-%")
+            ->orderByDesc('ticket_number')
+            ->value('ticket_number');
+
+        $nextSeq = 1;
+        if ($lastNumber && preg_match('/-(\d+)$/', $lastNumber, $m)) {
+            $nextSeq = ((int) $m[1]) + 1;
+        }
+        $sequence = str_pad((string) $nextSeq, 4, '0', STR_PAD_LEFT);
 
         return "{$prefix}-{$sequence}";
     }

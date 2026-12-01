@@ -49,6 +49,7 @@ services:
       - DB_PASSWORD=${DB_PASSWORD:-awakai_secret}
       - REDIS_HOST=redis
       - REDIS_PORT=6379
+      - REDIS_PASSWORD=${REDIS_PASSWORD:-awakai_redis_secret}
       - QUEUE_CONNECTION=redis
       - CACHE_STORE=redis
       - SESSION_DRIVER=redis

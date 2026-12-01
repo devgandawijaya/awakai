@@ -2,18 +2,55 @@
 
 namespace App\Modules\Company\Services;
 
-use App\Modules\Auth\Models\User;
+use App\Modules\Billing\Services\QuotaEnforcementService;
 use App\Modules\Company\Models\Company;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
 
 class CompanyService
 {
+    public function __construct(
+        protected QuotaEnforcementService $quotaService
+    ) {}
+
+    /**
+     * Catat aktivitas ke tabel audit_logs secara aman.
+     */
+    public static function recordAudit(
+        string $companyId,
+        ?string $actorUserId,
+        string $action,
+        string $targetEntity,
+        ?string $targetId = null,
+        ?array $oldValues = null,
+        ?array $newValues = null
+    ): void {
+        try {
+            DB::table('audit_logs')->insert([
+                'id' => (string) Str::uuid(),
+                'company_id' => $companyId,
+                'actor_user_id' => $actorUserId,
+                'action' => $action,
+                'target_entity' => $targetEntity,
+                'target_id' => $targetId,
+                'old_values' => $oldValues ? json_encode($oldValues) : null,
+                'new_values' => $newValues ? json_encode($newValues) : null,
+                'ip_address' => request()?->ip(),
+                'created_at' => now(),
+            ]);
+        } catch (\Throwable) {
+            // Jangan gagalkan operasi utama bila audit log gagal
+        }
+    }
+
     /**
      * Ambil profil detail dan kuota perusahaan aktif.
      */
     public function getCompanyProfile(string $companyId): array
     {
         $company = Company::with('quota')->findOrFail($companyId);
+        $plan = $this->quotaService->getActivePlan($companyId);
+        $usage = $this->quotaService->getUsage($companyId);
 
         // Ambil saldo kredit AI
         $aiCredit = DB::table('ai_credits')->where('company_id', $companyId)->first();
@@ -26,13 +63,24 @@ class CompanyService
             'timezone' => $company->timezone,
             'default_language' => $company->default_language,
             'status' => $company->status,
+            'plan' => [
+                'code' => $plan->code,
+                'name' => $plan->name,
+            ],
             'quotas' => [
-                'used_brands' => $company->quota?->used_brands ?? 0,
-                'used_social_accounts' => $company->quota?->used_social_accounts ?? 0,
-                'used_team_members' => $company->quota?->used_team_members ?? 1,
-                'used_storage_bytes' => $company->quota?->used_storage_bytes ?? 0,
-                'used_monthly_posts' => $company->quota?->used_monthly_posts ?? 0,
+                'used_brands' => $usage->used_brands ?? 0,
+                'max_brands' => $plan->max_brands,
+                'used_social_accounts' => $usage->used_social_accounts ?? 0,
+                'max_social_accounts' => $plan->max_social_accounts,
+                'used_team_members' => $usage->used_team_members ?? 1,
+                'max_team_members' => $plan->max_team_members,
+                'used_storage_bytes' => $usage->used_storage_bytes ?? 0,
+                'max_storage_bytes' => $plan->storage_limit_bytes,
+                'used_monthly_posts' => $usage->used_monthly_posts ?? 0,
+                'monthly_post_limit' => $plan->monthly_post_limit,
                 'ai_credit_balance' => $aiCredit?->credit_balance ?? 0,
+                'monthly_ai_credits' => $plan->monthly_ai_credits,
+                'plan_name' => $plan->name,
             ],
         ];
     }
@@ -43,7 +91,19 @@ class CompanyService
     public function updateCompanyProfile(string $companyId, array $data): Company
     {
         $company = Company::findOrFail($companyId);
+        $oldValues = $company->only(['name', 'logo_url', 'timezone', 'default_language']);
         $company->update($data);
+
+        self::recordAudit(
+            companyId: $companyId,
+            actorUserId: auth()->id(),
+            action: 'company.updated',
+            targetEntity: 'company',
+            targetId: $company->id,
+            oldValues: $oldValues,
+            newValues: $company->only(['name', 'logo_url', 'timezone', 'default_language'])
+        );
+
         return $company;
     }
 

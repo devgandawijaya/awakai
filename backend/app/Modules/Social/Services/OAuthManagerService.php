@@ -2,6 +2,7 @@
 
 namespace App\Modules\Social\Services;
 
+use App\Modules\Billing\Services\QuotaEnforcementService;
 use App\Modules\Social\Models\IntegrationCredential;
 use App\Modules\Social\Models\SocialAccount;
 use App\Modules\Social\Models\SocialPlatform;
@@ -29,6 +30,7 @@ class OAuthManagerService
             'company_id' => $companyId,
             'brand_id' => $brandId,
             'platform_code' => $platformCode,
+            'redirect_uri' => $redirectUri,
             'timestamp' => now()->timestamp,
         ]);
         $state = urlencode(Crypt::encryptString($statePayload));
@@ -103,7 +105,7 @@ class OAuthManagerService
 
         $clientId = $credential?->client_id ?? config("services.{$platformCode}.client_id", 'mock_client');
         $clientSecret = $credential?->getClientSecret() ?? config("services.{$platformCode}.client_secret", 'mock_secret');
-        $redirectUri = $customRedirectUri ?? $credential?->redirect_url ?? url("/api/v1/social/oauth/{$platformCode}/callback");
+        $redirectUri = $customRedirectUri ?? ($stateData['redirect_uri'] ?? $credential?->redirect_url ?? url("/api/v1/social/oauth/{$platformCode}/callback"));
 
         // 2. Exchange token according to platform
         $tokenData = match ($platformCode) {
@@ -114,6 +116,16 @@ class OAuthManagerService
             'linkedin' => $this->exchangeLinkedInToken($clientId, $clientSecret, $redirectUri, $code),
             default => throw new Exception("Platform {$platformCode} code exchange not supported."),
         };
+
+        $existingAccount = SocialAccount::where([
+            'brand_id' => $brandId,
+            'platform_id' => $platform->id,
+            'platform_account_id' => $tokenData['platform_account_id'],
+        ])->first();
+
+        if (!$existingAccount && !app(QuotaEnforcementService::class)->hasQuotaAvailable($companyId, 'social_accounts')) {
+            throw new Exception('Kuota akun media sosial telah mencapai batas paket Anda.');
+        }
 
         // 3. Save or update SocialAccount
         $account = SocialAccount::updateOrCreate(
@@ -143,6 +155,10 @@ class OAuthManagerService
         $socialToken->scopes = $tokenData['scopes'] ?? [];
         $socialToken->last_refreshed_at = Carbon::now();
         $socialToken->save();
+
+        if ($account->wasRecentlyCreated) {
+            app(QuotaEnforcementService::class)->incrementSocialAccounts($companyId);
+        }
 
         return $account->load(['platform', 'token']);
     }
@@ -183,9 +199,12 @@ class OAuthManagerService
 
         if ($isInstagram) {
             $igAccount = $page['instagram_business_account'] ?? null;
-            $platformAccountId = $igAccount['id'] ?? ($page['id'] ?? 'ig_demo_acc');
-            $accountName = $igAccount['name'] ?? ($page['name'] ?? 'Instagram Business Account');
-            $username = $igAccount['username'] ?? 'instagram_user';
+            if (empty($igAccount['id'])) {
+                throw new Exception('Akun Instagram Business/Creator yang tertaut ke Facebook Page Anda tidak ditemukan.');
+            }
+            $platformAccountId = $igAccount['id'];
+            $accountName = $igAccount['name'] ?? ($igAccount['username'] ?? 'Instagram Business Account');
+            $username = $igAccount['username'] ?? null;
             $picture = $igAccount['profile_picture_url'] ?? null;
             $tokenToStore = $page['access_token'] ?? $longLivedToken;
 
@@ -201,8 +220,12 @@ class OAuthManagerService
             ];
         }
 
+        if (empty($page['id'])) {
+            throw new Exception('Facebook Page yang Anda kelola tidak ditemukan atau izin pages_show_list ditolak.');
+        }
+
         return [
-            'platform_account_id' => $page['id'] ?? 'fb_demo_page',
+            'platform_account_id' => $page['id'],
             'account_name' => $page['name'] ?? 'Facebook Page',
             'username' => null,
             'profile_picture_url' => null,
@@ -240,7 +263,10 @@ class OAuthManagerService
         ]);
 
         $channel = $channelRes->json('items.0') ?? [];
-        $channelId = $channel['id'] ?? 'yt_channel_demo';
+        if (empty($channel['id'])) {
+            throw new Exception('Channel YouTube tidak ditemukan pada akun Google yang dipilih.');
+        }
+        $channelId = $channel['id'];
         $title = $channel['snippet']['title'] ?? 'YouTube Channel';
         $customUrl = $channel['snippet']['customUrl'] ?? null;
         $thumbnail = $channel['snippet']['thumbnails']['default']['url'] ?? null;
@@ -273,15 +299,18 @@ class OAuthManagerService
         }
 
         $data = $res->json('data') ?? $res->json();
-        $accessToken = $data['access_token'] ?? 'mock_tiktok_token';
+        if (empty($data['access_token']) || empty($data['open_id'])) {
+            throw new Exception('Data otorisasi TikTok tidak lengkap dari API.');
+        }
+        $accessToken = $data['access_token'];
         $refreshToken = $data['refresh_token'] ?? null;
-        $openId = $data['open_id'] ?? 'tiktok_user_demo';
+        $openId = $data['open_id'];
         $expiresIn = $data['expires_in'] ?? 86400;
 
         return [
             'platform_account_id' => $openId,
             'account_name' => $data['display_name'] ?? 'TikTok Account',
-            'username' => $data['username'] ?? 'tiktok_creator',
+            'username' => $data['username'] ?? null,
             'profile_picture_url' => $data['avatar_url'] ?? null,
             'account_type' => 'creator',
             'access_token' => $accessToken,
@@ -315,7 +344,10 @@ class OAuthManagerService
         ])->get('https://api.linkedin.com/v2/userinfo');
 
         $user = $userRes->json() ?? [];
-        $sub = $user['sub'] ?? 'linkedin_user_demo';
+        if (empty($user['sub'])) {
+            throw new Exception('Profil LinkedIn tidak dapat diambil dari API.');
+        }
+        $sub = $user['sub'];
         $name = $user['name'] ?? 'LinkedIn Member';
         $picture = $user['picture'] ?? null;
 

@@ -15,7 +15,7 @@ class RepurposeContentRequest extends FormRequest
     {
         return [
             'brand_id' => 'required|uuid|exists:brands,id',
-            'source_content' => 'required|string|min:20|max:10000',
+            'source_content' => 'required|string|min:5|max:10000',
             'language' => 'nullable|string|max:10',
             'model' => 'nullable|string|max:64',
         ];

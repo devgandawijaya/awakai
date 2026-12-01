@@ -2,9 +2,9 @@
 
 namespace App\Modules\Admin\Services;
 
-use App\Modules\AI\Models\AICredit;
-use App\Modules\AI\Models\AIModel;
-use App\Modules\AI\Models\AIProvider;
+use App\Modules\AI\Models\AiCredit;
+use App\Modules\AI\Models\AiModel;
+use App\Modules\AI\Models\AiProvider;
 use App\Modules\Auth\Models\User;
 use App\Modules\Billing\Models\Invoice;
 use App\Modules\Company\Models\Company;
@@ -38,10 +38,25 @@ class SuperAdminService
             ->sum('total_amount');
 
         // Total token/kredit AI terpakai di seluruh platform
-        $totalAiCreditsUsed = (int) AICredit::sum('total_used_credits');
+        $totalAiCreditsUsed = (int) AiCredit::sum('total_used_credits');
 
         // Tiket bantuan yang butuh perhatian staf
         $pendingTickets = SupportTicket::whereIn('status', ['open', 'in_progress'])->count();
+
+        // Hitung pertumbuhan tenant aktual 30 hari terakhir vs 30 hari sebelumnya
+        $currentMonthTenants = Company::where('created_at', '>=', Carbon::now()->subDays(30))->count();
+        $prevMonthTenants = Company::whereBetween('created_at', [
+            Carbon::now()->subDays(60),
+            Carbon::now()->subDays(30),
+        ])->count();
+
+        if ($prevMonthTenants > 0) {
+            $growthRate = round((($currentMonthTenants - $prevMonthTenants) / $prevMonthTenants) * 100, 1);
+        } elseif ($totalTenants > $currentMonthTenants && ($totalTenants - $currentMonthTenants) > 0) {
+            $growthRate = round(($currentMonthTenants / ($totalTenants - $currentMonthTenants)) * 100, 1);
+        } else {
+            $growthRate = $currentMonthTenants > 0 ? 100.0 : 0.0;
+        }
 
         return [
             'total_tenants' => $totalTenants,
@@ -51,7 +66,7 @@ class SuperAdminService
             'arr' => $mrr * 12,
             'total_ai_credits_used' => $totalAiCreditsUsed,
             'pending_tickets' => $pendingTickets,
-            'growth_rate' => 18.5, // Indikator pertumbuhan bulanan
+            'growth_rate' => $growthRate,
         ];
     }
 
@@ -65,10 +80,10 @@ class SuperAdminService
             ->withCount(['users', 'quota']);
 
         if (!empty($filters['search'])) {
-            $search = $filters['search'];
+            $search = strtolower(trim((string) $filters['search']));
             $query->where(function ($q) use ($search) {
-                $q->where('name', 'ILIKE', "%{$search}%")
-                  ->orWhere('slug', 'ILIKE', "%{$search}%");
+                $q->whereRaw('LOWER(name) LIKE ?', ["%{$search}%"])
+                  ->orWhereRaw('LOWER(slug) LIKE ?', ["%{$search}%"]);
             });
         }
 
@@ -155,24 +170,30 @@ class SuperAdminService
             'queue:media-processing',
         ];
 
+        $pendingJobsCount = PublishingJob::whereIn('status', ['queued', 'processing'])->count();
+        $failedJobsCount = PublishingJob::where('status', 'failed')->count();
+        $workerStatus = $redisStatus === 'healthy' ? 'operational' : 'degraded';
+
         return [
             'database' => [
                 'status' => $dbStatus,
                 'latency_ms' => $dbLatency,
-                'engine' => 'PostgreSQL 15+',
+                'engine' => config('database.default', 'pgsql'),
             ],
             'redis' => [
                 'status' => $redisStatus,
                 'latency_ms' => $redisLatency,
-                'service' => 'Redis 7 & Laravel Horizon',
+                'service' => 'Redis & Laravel Queue',
             ],
             'storage' => [
                 'status' => $storageStatus,
                 'driver' => config('filesystems.default', 'local'),
             ],
             'workers' => [
-                'status' => 'operational',
+                'status' => $workerStatus,
                 'active_queues_count' => count($activeQueues),
+                'pending_jobs_count' => $pendingJobsCount,
+                'failed_jobs_count' => $failedJobsCount,
                 'queues' => $activeQueues,
             ],
             'timestamp' => Carbon::now()->toIso8601String(),
@@ -184,16 +205,16 @@ class SuperAdminService
      */
     public function updateMasterCredentials(string $platformCode, array $data): IntegrationCredential
     {
-        $platform = SocialPlatform::where('platform_code', $platformCode)->firstOrFail();
+        $platform = SocialPlatform::where('code', $platformCode)->firstOrFail();
 
         return IntegrationCredential::updateOrCreate(
             ['platform_id' => $platform->id],
             [
                 'client_id' => $data['client_id'],
-                'client_secret' => Crypt::encryptString($data['client_secret']),
-                'app_name' => $data['app_name'] ?? ucfirst($platformCode) . ' Official App',
-                'redirect_uri' => $data['redirect_uri'] ?? url("/api/v1/social/oauth/{$platformCode}/callback"),
-                'is_active' => $data['is_active'] ?? true,
+                'encrypted_client_secret' => Crypt::encryptString($data['client_secret']),
+                'app_id' => $data['app_id'] ?? null,
+                'redirect_url' => $data['redirect_uri'] ?? url("/api/v1/social/oauth/{$platformCode}/callback"),
+                'environment' => $data['environment'] ?? 'production',
             ]
         );
     }
@@ -203,7 +224,7 @@ class SuperAdminService
      */
     public function getAiProviders(): array
     {
-        $providers = AIProvider::with('models')->get();
+        $providers = AiProvider::with('models')->get();
 
         return $providers->map(function ($p) {
             $key = $p->getApiKey() ?: (strtolower($p->name) === 'openai' ? env('OPENAI_API_KEY') : env('GEMINI_API_KEY'));
@@ -232,9 +253,9 @@ class SuperAdminService
     /**
      * Memperbarui konfigurasi master AI Provider & Model.
      */
-    public function updateAiProvider(string $providerName, array $data): AIProvider
+    public function updateAiProvider(string $providerName, array $data): AiProvider
     {
-        $provider = AIProvider::where('name', $providerName)->firstOrFail();
+        $provider = AiProvider::where('name', $providerName)->firstOrFail();
 
         $provider->update(array_filter([
             'api_base_url' => $data['api_base_url'] ?? null,
@@ -248,7 +269,7 @@ class SuperAdminService
 
         if (!empty($data['models']) && is_array($data['models'])) {
             foreach ($data['models'] as $m) {
-                AIModel::updateOrCreate(
+                AiModel::updateOrCreate(
                     ['provider_id' => $provider->id, 'model_code' => $m['model_code']],
                     [
                         'display_name' => $m['display_name'] ?? $m['model_code'],

@@ -27,7 +27,10 @@ export interface QuotaStats {
   used_storage_bytes: number;
   max_storage_bytes?: number;
   used_monthly_posts: number;
+  monthly_post_limit?: number;
   ai_credit_balance: number;
+  monthly_ai_credits?: number;
+  plan_name?: string;
 }
 
 export interface TeamMember {
@@ -48,6 +51,16 @@ export interface RoleItem {
   name: string;
   display_name: string;
   description: string;
+}
+
+export interface ComposerSeedDraft {
+  brandId?: string;
+  title?: string;
+  masterCaption?: string;
+  masterHashtags?: string;
+  selectedPlatforms?: string[];
+  variantCaptions?: Record<string, string>;
+  variantHashtags?: Record<string, string>;
 }
 
 export interface ApiResponse<T = any> {

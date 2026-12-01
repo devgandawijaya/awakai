@@ -35,7 +35,7 @@ class PublishToSocialPlatformJob implements ShouldQueue
         $jobRecord = PublishingJob::withoutGlobalScopes()
             ->with([
                 'post.variants',
-                'post.postMedia.asset',
+                'post.mediaAssets',
                 'socialAccount.platform',
                 'socialAccount.token'
             ])
@@ -79,9 +79,9 @@ class PublishToSocialPlatformJob implements ShouldQueue
 
             // Find platform-specific variant if configured
             $variant = $post->variants->firstWhere('platform_id', $socialAccount->platform_id);
-            $caption = $variant?->custom_caption ?: $post->caption;
-            $hashtags = $variant?->custom_hashtags ?: ($post->hashtags ?? []);
-            $specificMetadata = $variant?->specific_metadata ?: [];
+            $caption = $variant?->platform_caption ?: ($post->master_caption ?? '');
+            $hashtags = $variant?->platform_hashtags ?: ($post->master_hashtags ?? []);
+            $specificMetadata = $variant?->platform_specific_metadata ?: [];
 
             // Gather media URLs
             $mediaUrls = [];
@@ -90,25 +90,26 @@ class PublishToSocialPlatformJob implements ShouldQueue
             $width = null;
             $height = null;
 
-            if ($post->postMedia && $post->postMedia->isNotEmpty()) {
-                $orderedMedia = $post->postMedia->sortBy('display_order');
-                foreach ($orderedMedia as $item) {
-                    if ($item->asset) {
-                        $mediaUrls[] = $item->asset->processed_url ?: $item->asset->original_url;
-                        if (!$duration && $item->asset->duration_seconds) {
-                            $duration = (int)$item->asset->duration_seconds;
-                        }
-                        if (!$width && $item->asset->width) {
-                            $width = (int)$item->asset->width;
-                            $height = (int)$item->asset->height;
-                        }
+            if ($post->mediaAssets && $post->mediaAssets->isNotEmpty()) {
+                $orderedMedia = $post->mediaAssets->sortBy('pivot.display_order');
+                foreach ($orderedMedia as $asset) {
+                    $url = $asset->processed_file_url ?: $asset->original_file_url;
+                    if ($url) {
+                        $mediaUrls[] = $url;
+                    }
+                    if (!$duration && $asset->duration_seconds) {
+                        $duration = (int) $asset->duration_seconds;
+                    }
+                    if (!$width && $asset->width_px) {
+                        $width = (int) $asset->width_px;
+                        $height = (int) $asset->height_px;
                     }
                 }
 
                 if (count($mediaUrls) > 1) {
                     $mediaType = 'carousel';
                 } elseif (count($mediaUrls) === 1) {
-                    $firstAsset = $orderedMedia->first()->asset;
+                    $firstAsset = $orderedMedia->first();
                     $mediaType = ($firstAsset && str_starts_with($firstAsset->mime_type, 'video/')) ? 'video' : 'image';
                 }
             }
@@ -220,22 +221,27 @@ class PublishToSocialPlatformJob implements ShouldQueue
 
         if ($jobs->isEmpty()) return;
 
-        $hasSuccess = $jobs->contains(fn($j) => $j->status === 'success');
-        $allSuccess = $jobs->every(fn($j) => $j->status === 'success');
-        $allFailed = $jobs->every(fn($j) => $j->status === 'failed');
+        $hasPending = $jobs->contains(fn ($j) => in_array($j->status, ['queued', 'processing']));
+        if ($hasPending) {
+            return;
+        }
 
-        if ($allSuccess) {
+        $hasSuccess = $jobs->contains(fn ($j) => $j->status === 'success');
+        $allSuccess = $jobs->every(fn ($j) => $j->status === 'success');
+        $allFailed = $jobs->every(fn ($j) => $j->status === 'failed');
+        $allCancelled = $jobs->every(fn ($j) => $j->status === 'cancelled');
+
+        if ($allSuccess || $hasSuccess) {
             $post->update([
                 'status' => 'published',
                 'published_at' => Carbon::now(),
             ]);
         } elseif ($allFailed) {
             $post->update(['status' => 'failed']);
-        } elseif ($hasSuccess) {
-            $post->update([
-                'status' => 'published', // Partially published counts as published with notes
-                'published_at' => Carbon::now(),
-            ]);
+        } elseif ($allCancelled) {
+            $post->update(['status' => 'cancelled']);
+        } else {
+            $post->update(['status' => 'failed']);
         }
     }
 

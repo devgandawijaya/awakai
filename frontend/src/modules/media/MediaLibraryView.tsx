@@ -54,9 +54,15 @@ export const MediaLibraryView: React.FC = () => {
   };
 
   useEffect(() => {
-    fetchAssets();
+    const timer = setTimeout(() => {
+      fetchAssets();
+    }, 300);
+    return () => clearTimeout(timer);
+  }, [activeType, selectedFolder, searchQuery]);
+
+  useEffect(() => {
     fetchFolders();
-  }, [activeType, selectedFolder]);
+  }, []);
 
   const handleFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -79,6 +85,7 @@ export const MediaLibraryView: React.FC = () => {
       if (res.data.success) {
         setUploadFeedback(res.data.message);
         fetchAssets();
+        fetchFolders();
       }
     } catch (err: any) {
       setUploadFeedback(err.response?.data?.message || 'Gagal mengunggah media.');
@@ -91,10 +98,14 @@ export const MediaLibraryView: React.FC = () => {
   const handleDelete = async (id: string) => {
     if (!window.confirm('Hapus media ini dari storage?')) return;
     try {
-      await api.delete(`/media/assets/${id}`);
-      fetchAssets();
-    } catch (err) {
-      console.error('Gagal menghapus aset:', err);
+      const res = await api.delete(`/media/${id}`);
+      if (res.data.success) {
+        setUploadFeedback(res.data.message || 'Aset media berhasil dihapus.');
+        fetchAssets();
+        fetchFolders();
+      }
+    } catch (err: any) {
+      setUploadFeedback(err.response?.data?.message || 'Gagal menghapus aset media.');
     }
   };
 

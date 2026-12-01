@@ -12,6 +12,7 @@ class CompanyUser extends Pivot
 
     protected $table = 'company_users';
 
+    public $timestamps = false;
     public $incrementing = false;
 
     protected $fillable = [

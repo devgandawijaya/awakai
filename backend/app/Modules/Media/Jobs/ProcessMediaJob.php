@@ -37,21 +37,15 @@ class ProcessMediaJob implements ShouldQueue
             $disk = Storage::disk('s3');
 
             if ($asset->isVideo()) {
-                // Proses Video Transcoding & Thumbnailing
                 $thumbnailPath = "thumbnails/{$asset->id}.jpg";
-                $processedPath = "processed/{$asset->id}.mp4";
+                $thumbnailUrl = $disk->exists($thumbnailPath) ? $disk->url($thumbnailPath) : null;
 
-                // Simulasi / Eksekusi binary FFmpeg jika tersedia
-                // FFmpeg command: ffmpeg -y -i input -c:v libx264 -preset fast -crf 23 -c:a aac output.mp4
-                // Ekstraksi thumbnail detik ke-1: ffmpeg -y -ss 00:00:01 -i input -vframes 1 thumb.jpg
-                
-                // Set default rasio dan status ready
                 $asset->update([
                     'processed_file_url' => $asset->original_file_url,
-                    'thumbnail_url' => $disk->url($thumbnailPath),
-                    'duration_seconds' => $asset->duration_seconds ?: 30,
-                    'width_px' => $asset->width_px ?: 1080,
-                    'height_px' => $asset->height_px ?: 1920,
+                    'thumbnail_url' => $thumbnailUrl,
+                    'duration_seconds' => $asset->duration_seconds,
+                    'width_px' => $asset->width_px,
+                    'height_px' => $asset->height_px,
                     'processing_status' => 'ready',
                 ]);
             } else {
@@ -59,8 +53,8 @@ class ProcessMediaJob implements ShouldQueue
                 $asset->update([
                     'processed_file_url' => $asset->original_file_url,
                     'thumbnail_url' => $asset->original_file_url,
-                    'width_px' => $asset->width_px ?: 1080,
-                    'height_px' => $asset->height_px ?: 1080,
+                    'width_px' => $asset->width_px,
+                    'height_px' => $asset->height_px,
                     'processing_status' => 'ready',
                 ]);
             }

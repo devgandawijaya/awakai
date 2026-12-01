@@ -90,7 +90,8 @@ class ApprovalController extends Controller
      */
     public function timeline(string $id): JsonResponse
     {
-        $history = $this->approvalService->getTimeline($id);
+        $companyId = app('current_company_id');
+        $history = $this->approvalService->getTimeline($id, $companyId);
         return ApiResponse::success($history, 'Histori alur approval berhasil diambil.');
     }
 

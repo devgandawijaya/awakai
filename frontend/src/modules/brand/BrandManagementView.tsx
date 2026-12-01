@@ -1,11 +1,13 @@
 import React, { useState, useEffect } from 'react';
-import { Plus, Tag, Palette, MessageSquare, Loader2, Trash2 } from 'lucide-react';
+import { Plus, Tag, Palette, MessageSquare, Loader2, Trash2, Edit2, AlertCircle, CheckCircle2 } from 'lucide-react';
 import api from '../../services/api';
 
 export const BrandManagementView: React.FC = () => {
   const [brands, setBrands] = useState<any[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [isModalOpen, setIsModalOpen] = useState(false);
+  const [editingBrandId, setEditingBrandId] = useState<string | null>(null);
+  const [feedback, setFeedback] = useState<{ type: 'success' | 'error'; message: string } | null>(null);
 
   // Form states
   const [name, setName] = useState('');
@@ -13,6 +15,7 @@ export const BrandManagementView: React.FC = () => {
   const [primaryColor, setPrimaryColor] = useState('#4F46E5');
   const [targetAudience, setTargetAudience] = useState('');
   const [writingRules, setWritingRules] = useState('');
+  const [prohibitedWords, setProhibitedWords] = useState('');
   const [defaultHashtags, setDefaultHashtags] = useState('#BrandUpdate, #Trending');
   const [isSubmitting, setIsSubmitting] = useState(false);
 
@@ -22,8 +25,8 @@ export const BrandManagementView: React.FC = () => {
       if (res.data.success) {
         setBrands(res.data.data);
       }
-    } catch (err) {
-      console.error('Gagal mengambil data brand:', err);
+    } catch (err: any) {
+      setFeedback({ type: 'error', message: err.response?.data?.message || 'Gagal memuat daftar brand.' });
     } finally {
       setIsLoading(false);
     }
@@ -33,14 +36,48 @@ export const BrandManagementView: React.FC = () => {
     fetchBrands();
   }, []);
 
+  const resetForm = () => {
+    setEditingBrandId(null);
+    setName('');
+    setBrandVoice('');
+    setPrimaryColor('#4F46E5');
+    setTargetAudience('');
+    setWritingRules('');
+    setProhibitedWords('');
+    setDefaultHashtags('#BrandUpdate, #Trending');
+  };
+
+  const openCreateModal = () => {
+    resetForm();
+    setIsModalOpen(true);
+  };
+
+  const openEditModal = (brand: any) => {
+    setEditingBrandId(brand.id);
+    setName(brand.name || '');
+    setBrandVoice(brand.brand_voice || '');
+    setPrimaryColor(brand.brand_colors?.[0]?.hex || '#4F46E5');
+    setTargetAudience(brand.guidelines?.target_audience || '');
+    setWritingRules(brand.guidelines?.writing_rules || '');
+    setProhibitedWords((brand.guidelines?.prohibited_words || []).join(', '));
+    setDefaultHashtags((brand.default_hashtags || []).join(', '));
+    setIsModalOpen(true);
+  };
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setIsSubmitting(true);
+    setFeedback(null);
 
     try {
       const hashtagsArray = defaultHashtags
         .split(',')
         .map((h) => h.trim())
+        .filter(Boolean);
+
+      const prohibitedArray = prohibitedWords
+        .split(',')
+        .map((w) => w.trim())
         .filter(Boolean);
 
       const payload = {
@@ -52,20 +89,30 @@ export const BrandManagementView: React.FC = () => {
           tone_of_voice: brandVoice,
           target_audience: targetAudience,
           writing_rules: writingRules,
+          prohibited_words: prohibitedArray,
         },
       };
 
-      const res = await api.post('/brands', payload);
+      const res = editingBrandId
+        ? await api.put(`/brands/${editingBrandId}`, payload)
+        : await api.post('/brands', payload);
+
       if (res.data.success) {
         setIsModalOpen(false);
-        setName('');
-        setBrandVoice('');
-        setTargetAudience('');
-        setWritingRules('');
+        resetForm();
+        setFeedback({
+          type: 'success',
+          message: editingBrandId ? 'Brand berhasil diperbarui.' : 'Brand baru berhasil dibuat.',
+        });
         fetchBrands();
       }
-    } catch (err) {
-      console.error('Gagal membuat brand:', err);
+    } catch (err: any) {
+      const errors = err.response?.data?.errors;
+      const firstErr = errors ? Object.values(errors).flat()[0] : null;
+      setFeedback({
+        type: 'error',
+        message: (firstErr as string) || err.response?.data?.message || 'Gagal menyimpan brand.',
+      });
     } finally {
       setIsSubmitting(false);
     }
@@ -73,11 +120,13 @@ export const BrandManagementView: React.FC = () => {
 
   const handleDelete = async (brandId: string) => {
     if (!window.confirm('Yakin ingin menghapus brand ini? Seluruh postingan terkait akan terpengaruh.')) return;
+    setFeedback(null);
     try {
       await api.delete(`/brands/${brandId}`);
+      setFeedback({ type: 'success', message: 'Brand berhasil dihapus.' });
       fetchBrands();
-    } catch (err) {
-      console.error('Gagal menghapus brand:', err);
+    } catch (err: any) {
+      setFeedback({ type: 'error', message: err.response?.data?.message || 'Gagal menghapus brand.' });
     }
   };
 
@@ -92,13 +141,24 @@ export const BrandManagementView: React.FC = () => {
           </p>
         </div>
         <button
-          onClick={() => setIsModalOpen(true)}
+          onClick={openCreateModal}
           className="px-4 py-2.5 rounded-xl gradient-ai-bg text-white text-xs font-bold shadow-md shadow-brand-500/20 hover:opacity-95 transition-all flex items-center space-x-2"
         >
           <Plus className="w-4 h-4" />
           <span>Tambah Brand Baru</span>
         </button>
       </div>
+
+      {feedback && (
+        <div className={`p-3.5 rounded-xl border text-xs font-semibold flex items-center space-x-2 ${
+          feedback.type === 'success'
+            ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
+            : 'bg-rose-50 border-rose-200 text-rose-800'
+        }`}>
+          {feedback.type === 'success' ? <CheckCircle2 className="w-4 h-4 flex-shrink-0" /> : <AlertCircle className="w-4 h-4 flex-shrink-0" />}
+          <span>{feedback.message}</span>
+        </div>
+      )}
 
       {/* Brands Grid */}
       {isLoading ? (
@@ -129,12 +189,22 @@ export const BrandManagementView: React.FC = () => {
                       <span className="text-[11px] text-slate-400 font-mono">/{brand.slug}</span>
                     </div>
                   </div>
-                  <button
-                    onClick={() => handleDelete(brand.id)}
-                    className="p-1.5 text-slate-300 hover:text-rose-500 rounded-lg hover:bg-rose-50 transition-colors"
-                  >
-                    <Trash2 className="w-4 h-4" />
-                  </button>
+                  <div className="flex items-center space-x-1">
+                    <button
+                      onClick={() => openEditModal(brand)}
+                      title="Edit Brand"
+                      className="p-1.5 text-slate-400 hover:text-brand-600 rounded-lg hover:bg-brand-50 transition-colors"
+                    >
+                      <Edit2 className="w-4 h-4" />
+                    </button>
+                    <button
+                      onClick={() => handleDelete(brand.id)}
+                      title="Hapus Brand"
+                      className="p-1.5 text-slate-300 hover:text-rose-500 rounded-lg hover:bg-rose-50 transition-colors"
+                    >
+                      <Trash2 className="w-4 h-4" />
+                    </button>
+                  </div>
                 </div>
 
                 {brand.brand_voice && (
@@ -173,11 +243,13 @@ export const BrandManagementView: React.FC = () => {
         </div>
       )}
 
-      {/* Modal Tambah Brand */}
+      {/* Modal Tambah / Edit Brand */}
       {isModalOpen && (
         <div className="fixed inset-0 z-50 bg-slate-900/40 backdrop-blur-sm flex items-center justify-center p-4">
           <div className="bg-white rounded-2xl max-w-lg w-full p-6 shadow-2xl border border-slate-200 max-h-[90vh] overflow-y-auto">
-            <h3 className="text-lg font-bold text-navy-900 mb-4">Buat Brand Baru</h3>
+            <h3 className="text-lg font-bold text-navy-900 mb-4">
+              {editingBrandId ? 'Edit Brand & Pedoman AI' : 'Buat Brand Baru'}
+            </h3>
 
             <form onSubmit={handleSubmit} className="space-y-4">
               <div>
@@ -236,6 +308,32 @@ export const BrandManagementView: React.FC = () => {
                   value={targetAudience}
                   onChange={(e) => setTargetAudience(e.target.value)}
                   placeholder="Contoh: Anak muda usia 18-30 tahun pencinta fashion & lifestyle"
+                  className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-brand-500"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1.5">
+                  Aturan Penulisan AI (Writing Rules)
+                </label>
+                <textarea
+                  rows={2}
+                  value={writingRules}
+                  onChange={(e) => setWritingRules(e.target.value)}
+                  placeholder="Contoh: Selalu awali dengan hook pertanyaan, gunakan CTA jelas di akhir"
+                  className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-brand-500"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1.5">
+                  Kata Terlarang (Pisahkan dengan koma)
+                </label>
+                <input
+                  type="text"
+                  value={prohibitedWords}
+                  onChange={(e) => setProhibitedWords(e.target.value)}
+                  placeholder="Contoh: murahan, palsu, abal-abal"
                   className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-brand-500"
                 />
               </div>

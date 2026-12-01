@@ -32,7 +32,8 @@ interface PublishingJob {
   post?: {
     id: string;
     title?: string;
-    caption: string;
+    master_caption?: string;
+    caption?: string;
   };
   social_account?: {
     id: string;
@@ -196,7 +197,7 @@ export const PublishingMonitorView: React.FC = () => {
       </div>
 
       {/* Stats Cards */}
-      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-4">
+      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-4">
         <div className="bg-white p-4 rounded-2xl border border-slate-200 flex items-center gap-3">
           <div className="w-10 h-10 rounded-xl bg-slate-100 text-slate-700 flex items-center justify-center font-bold">
             <Layers className="w-5 h-5" />
@@ -237,13 +238,23 @@ export const PublishingMonitorView: React.FC = () => {
           </div>
         </div>
 
-        <div className="bg-white p-4 rounded-2xl border border-slate-200 flex items-center gap-3 col-span-2 sm:col-span-1">
+        <div className="bg-white p-4 rounded-2xl border border-slate-200 flex items-center gap-3">
           <div className="w-10 h-10 rounded-xl bg-red-50 text-red-600 flex items-center justify-center font-bold">
             <AlertTriangle className="w-5 h-5" />
           </div>
           <div>
             <p className="text-xs text-slate-500">Gagal (DLQ)</p>
             <h3 className="text-xl font-bold text-red-700">{stats.failed}</h3>
+          </div>
+        </div>
+
+        <div className="bg-white p-4 rounded-2xl border border-slate-200 flex items-center gap-3">
+          <div className="w-10 h-10 rounded-xl bg-slate-100 text-slate-600 flex items-center justify-center font-bold">
+            <XCircle className="w-5 h-5" />
+          </div>
+          <div>
+            <p className="text-xs text-slate-500">Dibatalkan</p>
+            <h3 className="text-xl font-bold text-slate-700">{stats.cancelled}</h3>
           </div>
         </div>
       </div>
@@ -318,7 +329,7 @@ export const PublishingMonitorView: React.FC = () => {
 
                       <p className="text-xs text-slate-600 line-clamp-1 max-w-xl">
                         {job.post?.title ? `[${job.post.title}] ` : ''}
-                        {job.post?.caption || 'Tanpa teks keterangan'}
+                        {job.post?.master_caption || job.post?.caption || 'Tanpa teks keterangan'}
                       </p>
 
                       {job.error_message && (
@@ -357,8 +368,8 @@ export const PublishingMonitorView: React.FC = () => {
                       <span className="capitalize">{job.status}</span>
                     </span>
 
-                    {/* Retry button for failed jobs */}
-                    {job.status === 'failed' && (
+                    {/* Retry button for failed or cancelled jobs */}
+                    {(job.status === 'failed' || job.status === 'cancelled') && (
                       <button
                         onClick={() => handleRetryJob(job.id)}
                         disabled={isRetrying}
@@ -499,14 +510,29 @@ export const PublishingMonitorView: React.FC = () => {
                           </div>
                           <p className="leading-relaxed font-sans">{log.message}</p>
 
-                          {log.raw_request_payload && (
+                          {(log.raw_request_payload || log.raw_response_payload) && (
                             <details className="mt-2 text-[11px]">
                               <summary className="cursor-pointer text-slate-500 hover:text-slate-800">
                                 Lihat Raw Request / Response
                               </summary>
-                              <pre className="p-2 mt-1 rounded bg-slate-900 text-slate-100 overflow-x-auto text-[10px]">
-                                {JSON.stringify(log.raw_request_payload, null, 2)}
-                              </pre>
+                              <div className="space-y-2 mt-1">
+                                {log.raw_request_payload && (
+                                  <div>
+                                    <span className="text-[10px] font-bold text-slate-500 uppercase">Request Payload</span>
+                                    <pre className="p-2 mt-0.5 rounded bg-slate-900 text-slate-100 overflow-x-auto text-[10px]">
+                                      {JSON.stringify(log.raw_request_payload, null, 2)}
+                                    </pre>
+                                  </div>
+                                )}
+                                {log.raw_response_payload && (
+                                  <div>
+                                    <span className="text-[10px] font-bold text-slate-500 uppercase">Response Payload</span>
+                                    <pre className="p-2 mt-0.5 rounded bg-slate-900 text-slate-100 overflow-x-auto text-[10px]">
+                                      {JSON.stringify(log.raw_response_payload, null, 2)}
+                                    </pre>
+                                  </div>
+                                )}
+                              </div>
                             </details>
                           )}
                         </div>
@@ -520,7 +546,7 @@ export const PublishingMonitorView: React.FC = () => {
                 </div>
 
                 <div className="pt-3 border-t border-slate-100 flex justify-end gap-2">
-                  {selectedJob.status === 'failed' && (
+                  {(selectedJob.status === 'failed' || selectedJob.status === 'cancelled') && (
                     <button
                       onClick={() => handleRetryJob(selectedJob.id)}
                       disabled={retryingId === selectedJob.id}

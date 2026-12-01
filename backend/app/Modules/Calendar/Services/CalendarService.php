@@ -3,8 +3,10 @@
 namespace App\Modules\Calendar\Services;
 
 use App\Modules\Content\Models\ContentPost;
+use App\Modules\Publishing\Models\PublishingJob;
 use Carbon\Carbon;
 use Illuminate\Support\Str;
+use Illuminate\Validation\ValidationException;
 
 class CalendarService
 {
@@ -54,9 +56,25 @@ class CalendarService
     public function reschedule(string $postId, string $newScheduledAt): ContentPost
     {
         $post = ContentPost::findOrFail($postId);
-        $post->update([
-            'scheduled_at' => Carbon::parse($newScheduledAt),
-        ]);
+
+        if (in_array($post->status, ['published', 'publishing', 'rejected', 'failed', 'cancelled'])) {
+            throw ValidationException::withMessages([
+                'status' => ["Postingan dengan status [{$post->status}] tidak dapat dijadwalkan ulang."],
+            ]);
+        }
+
+        $parsedDate = Carbon::parse($newScheduledAt)->setTimezone(config('app.timezone'));
+
+        $updateData = ['scheduled_at' => $parsedDate];
+        if ($post->status === 'approved') {
+            $updateData['status'] = 'scheduled';
+        }
+
+        $post->update($updateData);
+
+        PublishingJob::where('post_id', $post->id)
+            ->where('status', 'queued')
+            ->update(['scheduled_at' => $parsedDate]);
 
         return $post->fresh(['brand', 'variants.platform']);
     }

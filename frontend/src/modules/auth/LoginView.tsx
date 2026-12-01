@@ -64,6 +64,7 @@ export const LoginView: React.FC<LoginViewProps> = ({
   };
 
   return (
+    <>
     <form onSubmit={handleSubmit} className="space-y-6">
       {errorMessage && (
         <div className="p-3.5 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-xs flex items-start space-x-2.5">
@@ -134,28 +135,30 @@ export const LoginView: React.FC<LoginViewProps> = ({
         )}
       </button>
 
-      {/* Quick Demo Credentials for Fast Testing */}
-      <div className="pt-4 border-t border-slate-100">
-        <span className="block text-[11px] font-bold text-slate-400 uppercase tracking-wider mb-2 text-center">
-          Pilihan Akun Demo (Otomatis Isi)
-        </span>
-        <div className="grid grid-cols-2 gap-2 text-xs">
-          <button
-            type="button"
-            onClick={() => handleQuickDemo('owner@awakai.com')}
-            className="py-1.5 px-2 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 font-medium text-[11px] truncate transition-colors text-center"
-          >
-            Company Owner
-          </button>
-          <button
-            type="button"
-            onClick={() => handleQuickDemo('superadmin@awakai.com')}
-            className="py-1.5 px-2 rounded-lg bg-indigo-50 hover:bg-indigo-100 text-brand-700 font-medium text-[11px] truncate transition-colors text-center"
-          >
-            Super Admin
-          </button>
+      {/* Quick Demo Credentials for Fast Testing (DEV only) */}
+      {import.meta.env.DEV && (
+        <div className="pt-4 border-t border-slate-100">
+          <span className="block text-[11px] font-bold text-slate-400 uppercase tracking-wider mb-2 text-center">
+            Pilihan Akun Demo (Mode Dev)
+          </span>
+          <div className="grid grid-cols-2 gap-2 text-xs">
+            <button
+              type="button"
+              onClick={() => handleQuickDemo('owner@awakai.com')}
+              className="py-1.5 px-2 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 font-medium text-[11px] truncate transition-colors text-center"
+            >
+              Company Owner
+            </button>
+            <button
+              type="button"
+              onClick={() => handleQuickDemo('superadmin@awakai.com')}
+              className="py-1.5 px-2 rounded-lg bg-indigo-50 hover:bg-indigo-100 text-brand-700 font-medium text-[11px] truncate transition-colors text-center"
+            >
+              Super Admin
+            </button>
+          </div>
         </div>
-      </div>
+      )}
 
       <div className="text-center pt-2">
         <p className="text-xs text-slate-500">
@@ -169,12 +172,13 @@ export const LoginView: React.FC<LoginViewProps> = ({
           </button>
         </p>
       </div>
-
-      <ForgotPasswordModal
-        isOpen={isForgotModalOpen}
-        onClose={() => setIsForgotModalOpen(false)}
-        initialEmail={email}
-      />
     </form>
+
+    <ForgotPasswordModal
+      isOpen={isForgotModalOpen}
+      onClose={() => setIsForgotModalOpen(false)}
+      initialEmail={email}
+    />
+    </>
   );
 };

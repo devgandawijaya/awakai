@@ -22,7 +22,7 @@ interface NotificationItem {
   created_at: string;
 }
 
-export const NotificationDropdown: React.FC<{ onNavigate?: (tab: string) => void }> = ({ onNavigate }) => {
+export const NotificationDropdown: React.FC<{ onNavigate?: (tab: string, postId?: string) => void }> = ({ onNavigate }) => {
   const [isOpen, setIsOpen] = useState(false);
   const [notifications, setNotifications] = useState<NotificationItem[]>([]);
   const [unreadCount, setUnreadCount] = useState(0);
@@ -57,7 +57,7 @@ export const NotificationDropdown: React.FC<{ onNavigate?: (tab: string) => void
     }
   };
 
-  const handleMarkAsRead = async (id: string, actionUrl?: string) => {
+  const handleMarkAsRead = async (id: string, actionUrl?: string, postId?: string) => {
     try {
       await api.post(`/notifications/${id}/read`);
       setNotifications((prev) =>
@@ -65,12 +65,20 @@ export const NotificationDropdown: React.FC<{ onNavigate?: (tab: string) => void
       );
       setUnreadCount((c) => Math.max(0, c - 1));
 
-      if (actionUrl && onNavigate) {
-        setIsOpen(false);
-        if (actionUrl.includes('approvals')) onNavigate('approvals');
-        else if (actionUrl.includes('composer')) onNavigate('composer');
-        else if (actionUrl.includes('publishing')) onNavigate('publishing');
-        else if (actionUrl.includes('calendar')) onNavigate('calendar');
+      if (onNavigate) {
+        if (actionUrl) {
+          setIsOpen(false);
+          if (actionUrl.includes('approvals')) onNavigate('approvals');
+          else if (actionUrl.includes('composer')) onNavigate('composer', postId);
+          else if (actionUrl.includes('publishing')) onNavigate('publishing');
+          else if (actionUrl.includes('calendar')) onNavigate('calendar');
+          else if (actionUrl.includes('billing')) onNavigate('billing');
+          else if (actionUrl.includes('ticket') || actionUrl.includes('helpdesk')) onNavigate('helpdesk');
+          else if (actionUrl.includes('social')) onNavigate('social');
+        } else if (postId) {
+          setIsOpen(false);
+          onNavigate('composer', postId);
+        }
       }
     } catch {
       // Ignore
@@ -161,7 +169,7 @@ export const NotificationDropdown: React.FC<{ onNavigate?: (tab: string) => void
                 return (
                   <div
                     key={item.id}
-                    onClick={() => handleMarkAsRead(item.id, item.action_data?.url)}
+                    onClick={() => handleMarkAsRead(item.id, item.action_data?.url, item.action_data?.post_id)}
                     className={`p-3.5 hover:bg-slate-50 cursor-pointer transition flex items-start gap-3 ${
                       isUnread ? 'bg-brand-50/20' : ''
                     }`}

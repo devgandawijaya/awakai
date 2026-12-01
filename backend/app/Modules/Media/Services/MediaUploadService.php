@@ -2,7 +2,7 @@
 
 namespace App\Modules\Media\Services;
 
-use App\Modules\Company\Models\UsageQuota;
+use App\Modules\Billing\Services\QuotaEnforcementService;
 use App\Modules\Media\Jobs\ProcessMediaJob;
 use App\Modules\Media\Models\MediaAsset;
 use Illuminate\Http\UploadedFile;
@@ -13,6 +13,10 @@ use Illuminate\Validation\ValidationException;
 
 class MediaUploadService
 {
+    public function __construct(
+        protected QuotaEnforcementService $quotaService
+    ) {}
+
     /**
      * Upload dan proses aset media dengan deduplikasi SHA-256 dan pelacakan kuota.
      */
@@ -31,12 +35,10 @@ class MediaUploadService
             ]);
         }
 
-        $fileSize = $file->getSize();
+        $fileSize = (int) $file->getSize();
 
-        // 2. Cek Kuota Penyimpanan
-        $quota = UsageQuota::where('company_id', $companyId)->first();
-        $maxStorageBytes = 20 * 1024 * 1024 * 1024; // 20 GB default
-        if ($quota && ($quota->used_storage_bytes + $fileSize) > $maxStorageBytes) {
+        // 2. Cek Kuota Penyimpanan sesuai paket langganan aktif
+        if (!$this->quotaService->canUseStorage($companyId, $fileSize)) {
             throw ValidationException::withMessages([
                 'file' => ['Kapasitas penyimpanan perusahaan telah melampaui batas kuota paket.'],
             ]);
@@ -63,12 +65,27 @@ class MediaUploadService
         $s3Path = "originals/{$assetId}.{$extension}";
 
         $disk = Storage::disk('s3');
-        $disk->put($s3Path, file_get_contents($file->getRealPath()));
+        $putSuccess = $disk->put($s3Path, file_get_contents($file->getRealPath()));
+        if (!$putSuccess) {
+            throw ValidationException::withMessages([
+                'file' => ['Gagal mengunggah file ke object storage (S3/MinIO). Periksa koneksi storage Anda.'],
+            ]);
+        }
         $originalUrl = $disk->url($s3Path);
+
+        $widthPx = null;
+        $heightPx = null;
+        if (str_starts_with($mimeType, 'image/')) {
+            $imageInfo = @getimagesize($file->getRealPath());
+            if (is_array($imageInfo)) {
+                $widthPx = (int) ($imageInfo[0] ?? 0) ?: null;
+                $heightPx = (int) ($imageInfo[1] ?? 0) ?: null;
+            }
+        }
 
         // 5. Buat Record Media Asset di Database
         $asset = DB::transaction(function () use (
-            $assetId, $companyId, $folderId, $file, $fileHash, $mimeType, $fileSize, $originalUrl, $quota
+            $assetId, $companyId, $folderId, $file, $fileHash, $mimeType, $fileSize, $originalUrl, $widthPx, $heightPx
         ) {
             $created = MediaAsset::create([
                 'id' => $assetId,
@@ -79,12 +96,12 @@ class MediaUploadService
                 'mime_type' => $mimeType,
                 'file_size_bytes' => $fileSize,
                 'original_file_url' => $originalUrl,
+                'width_px' => $widthPx,
+                'height_px' => $heightPx,
                 'processing_status' => 'processing',
             ]);
 
-            if ($quota) {
-                $quota->increment('used_storage_bytes', $fileSize);
-            }
+            $this->quotaService->addStorageBytes($companyId, $fileSize);
 
             return $created;
         });

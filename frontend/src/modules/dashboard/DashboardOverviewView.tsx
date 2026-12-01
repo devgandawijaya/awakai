@@ -22,7 +22,7 @@ export const DashboardOverviewView: React.FC<DashboardOverviewViewProps> = ({
   onNavigateTab,
 }) => {
   const { user } = useAuthStore();
-  const { activeCompany, setQuota } = useWorkspaceStore();
+  const { activeCompany, quota: workspaceQuota, setQuota } = useWorkspaceStore();
   const [profileData, setProfileData] = useState<any>(null);
 
   useEffect(() => {
@@ -41,14 +41,7 @@ export const DashboardOverviewView: React.FC<DashboardOverviewViewProps> = ({
     fetchCompanyData();
   }, [activeCompany?.id]);
 
-  const quotas = profileData?.quotas || {
-    used_brands: 1,
-    used_social_accounts: 2,
-    used_team_members: 3,
-    used_storage_bytes: 262144000,
-    used_monthly_posts: 12,
-    ai_credit_balance: 10000,
-  };
+  const quotas = profileData?.quotas || workspaceQuota;
 
   const formatBytes = (bytes: number) => {
     if (bytes === 0) return '0 B';
@@ -99,7 +92,9 @@ export const DashboardOverviewView: React.FC<DashboardOverviewViewProps> = ({
             </div>
           </div>
           <div className="mt-4">
-            <div className="text-2xl font-black text-navy-900">{quotas.used_social_accounts} / 15</div>
+            <div className="text-2xl font-black text-navy-900">
+              {quotas ? `${quotas.used_social_accounts} / ${quotas.max_social_accounts ?? '∞'}` : '...'}
+            </div>
             <div className="flex items-center space-x-1.5 text-xs text-emerald-600 font-semibold mt-1">
               <span>Status akun aktif</span>
             </div>
@@ -122,7 +117,9 @@ export const DashboardOverviewView: React.FC<DashboardOverviewViewProps> = ({
             </div>
           </div>
           <div className="mt-4">
-            <div className="text-2xl font-black text-navy-900">{quotas.used_monthly_posts} Pos</div>
+            <div className="text-2xl font-black text-navy-900">
+              {quotas ? `${quotas.used_monthly_posts} / ${quotas.monthly_post_limit ?? '∞'} Pos` : '...'}
+            </div>
             <div className="flex items-center space-x-1.5 text-xs text-slate-500 font-semibold mt-1">
               <span>Bulan berjalan</span>
             </div>
@@ -145,14 +142,16 @@ export const DashboardOverviewView: React.FC<DashboardOverviewViewProps> = ({
             </div>
           </div>
           <div className="mt-4">
-            <div className="text-2xl font-black text-navy-900">{quotas.ai_credit_balance?.toLocaleString('id-ID')}</div>
+            <div className="text-2xl font-black text-navy-900">
+              {quotas ? (quotas.ai_credit_balance ?? 0).toLocaleString('id-ID') : '...'}
+            </div>
             <div className="flex items-center space-x-1.5 text-xs text-brand-600 font-semibold mt-1">
               <Sparkles className="w-3.5 h-3.5 text-amber-500" />
-              <span>Gemini 1.5 & GPT-4o</span>
+              <span>{quotas?.plan_name || 'Kuota AI Workspace'}</span>
             </div>
           </div>
           <button
-            onClick={() => onNavigateTab('composer')}
+            onClick={() => onNavigateTab('ai')}
             className="mt-4 pt-3 border-t border-slate-100 text-xs font-bold text-brand-600 hover:text-brand-700 flex items-center justify-between"
           >
             <span>Buka AI Studio</span>
@@ -169,9 +168,15 @@ export const DashboardOverviewView: React.FC<DashboardOverviewViewProps> = ({
             </div>
           </div>
           <div className="mt-4">
-            <div className="text-2xl font-black text-navy-900">{formatBytes(quotas.used_storage_bytes)}</div>
+            <div className="text-2xl font-black text-navy-900">
+              {quotas ? formatBytes(quotas.used_storage_bytes ?? 0) : '...'}
+            </div>
             <div className="flex items-center space-x-1.5 text-xs text-slate-500 font-semibold mt-1">
-              <span>Batas 20 GB (Pro)</span>
+              <span>
+                {quotas?.max_storage_bytes
+                  ? `Batas ${formatBytes(quotas.max_storage_bytes)} (${quotas.plan_name || 'Paket Aktif'})`
+                  : 'Memuat batas paket...'}
+              </span>
             </div>
           </div>
           <button
@@ -205,7 +210,7 @@ export const DashboardOverviewView: React.FC<DashboardOverviewViewProps> = ({
       {/* Quick Action Feature Panels */}
       <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
         <div
-          onClick={() => onNavigateTab('composer')}
+          onClick={() => onNavigateTab('ai')}
           className="p-6 rounded-2xl bg-gradient-to-br from-indigo-500/5 to-purple-500/10 border border-indigo-100 hover:border-brand-300 cursor-pointer transition-all hover:shadow-md"
         >
           <div className="w-10 h-10 rounded-xl gradient-ai-bg text-white flex items-center justify-center mb-4">

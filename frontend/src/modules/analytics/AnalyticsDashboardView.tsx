@@ -92,12 +92,18 @@ interface BrandOption {
 
 export const AnalyticsDashboardView: React.FC = () => {
   const [period, setPeriod] = useState<'7d' | '30d' | '90d' | 'custom'>('30d');
+  const [customStartDate, setCustomStartDate] = useState<string>(() => {
+    const d = new Date();
+    d.setDate(d.getDate() - 14);
+    return d.toISOString().slice(0, 10);
+  });
+  const [customEndDate, setCustomEndDate] = useState<string>(() => new Date().toISOString().slice(0, 10));
   const [selectedBrand, setSelectedBrand] = useState<string>('');
   const [brands, setBrands] = useState<BrandOption[]>([]);
   
   const [loading, setLoading] = useState<boolean>(true);
   const [syncing, setSyncing] = useState<boolean>(false);
-  const [syncFeedback, setSyncFeedback] = useState<string | null>(null);
+  const [syncFeedback, setSyncFeedback] = useState<{ type: 'success' | 'error'; message: string } | null>(null);
 
   const [overview, setOverview] = useState<OverviewMetrics | null>(null);
   const [platforms, setPlatforms] = useState<PlatformMetric[]>([]);
@@ -118,7 +124,7 @@ export const AnalyticsDashboardView: React.FC = () => {
 
   useEffect(() => {
     fetchAllAnalyticsData();
-  }, [period, selectedBrand]);
+  }, [period, selectedBrand, customStartDate, customEndDate]);
 
   const fetchBrands = async () => {
     try {
@@ -131,13 +137,24 @@ export const AnalyticsDashboardView: React.FC = () => {
     }
   };
 
+  const buildAnalyticsParams = () => {
+    const params: Record<string, string> = {};
+    if (period === 'custom') {
+      params.start_date = customStartDate;
+      params.end_date = customEndDate;
+    } else {
+      params.period = period;
+    }
+    if (selectedBrand) {
+      params.brand_id = selectedBrand;
+    }
+    return params;
+  };
+
   const fetchAllAnalyticsData = async () => {
     setLoading(true);
     try {
-      const params: Record<string, string> = { period };
-      if (selectedBrand) {
-        params.brand_id = selectedBrand;
-      }
+      const params = buildAnalyticsParams();
 
       const [resOverview, resPlatforms, resSeries, resTopPosts] = await Promise.all([
         api.get('/analytics/overview', { params }),
@@ -171,11 +188,17 @@ export const AnalyticsDashboardView: React.FC = () => {
     try {
       const res = await api.post('/analytics/sync-now');
       if (res.data.success) {
-        setSyncFeedback(`Sinkronisasi berhasil! ${res.data.data?.synced_count ?? 0} metrik postingan diperbarui.`);
+        setSyncFeedback({
+          type: 'success',
+          message: `Sinkronisasi berhasil! ${res.data.data?.synced_count ?? 0} metrik postingan diperbarui.`,
+        });
         fetchAllAnalyticsData();
       }
     } catch {
-      setSyncFeedback('Sinkronisasi gagal. Pastikan token akun media sosial masih aktif.');
+      setSyncFeedback({
+        type: 'error',
+        message: 'Sinkronisasi gagal. Pastikan token akun media sosial masih aktif.',
+      });
     } finally {
       setSyncing(false);
       setTimeout(() => setSyncFeedback(null), 5000);
@@ -188,11 +211,8 @@ export const AnalyticsDashboardView: React.FC = () => {
       const endpoint = exportFormat === 'pdf' ? '/analytics/export/pdf' : '/analytics/export/excel';
       const params: Record<string, string> = {
         export_format: exportFormat,
-        period,
+        ...buildAnalyticsParams(),
       };
-      if (selectedBrand) {
-        params.brand_id = selectedBrand;
-      }
 
       const response = await api.post(endpoint, params, {
         responseType: 'blob',
@@ -250,6 +270,7 @@ export const AnalyticsDashboardView: React.FC = () => {
   // Hitung nilai maksimum untuk scaling diagram SVG
   const maxReachInSeries = Math.max(...timeSeries.map(p => p.reach), 100);
   const maxImpressionsInSeries = Math.max(...timeSeries.map(p => p.impressions), 100);
+  const maxInteractionsInSeries = Math.max(...timeSeries.map(p => p.interactions), 10);
   const chartHeight = 180;
   const chartWidth = 700;
 
@@ -299,7 +320,35 @@ export const AnalyticsDashboardView: React.FC = () => {
             >
               90 Hari
             </button>
+            <button
+              onClick={() => setPeriod('custom')}
+              className={`px-3 py-1.5 rounded-lg transition-all ${
+                period === 'custom' ? 'bg-white text-navy-900 shadow-sm font-bold' : 'text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              Kustom
+            </button>
           </div>
+
+          {period === 'custom' && (
+            <div className="flex items-center gap-1.5 text-xs">
+              <input
+                type="date"
+                value={customStartDate}
+                max={customEndDate}
+                onChange={(e) => setCustomStartDate(e.target.value)}
+                className="px-2.5 py-1.5 bg-white border border-slate-200 rounded-xl text-xs text-slate-700"
+              />
+              <span className="text-slate-400">–</span>
+              <input
+                type="date"
+                value={customEndDate}
+                min={customStartDate}
+                onChange={(e) => setCustomEndDate(e.target.value)}
+                className="px-2.5 py-1.5 bg-white border border-slate-200 rounded-xl text-xs text-slate-700"
+              />
+            </div>
+          )}
 
           {/* Brand Filter */}
           {brands.length > 0 && (
@@ -343,10 +392,16 @@ export const AnalyticsDashboardView: React.FC = () => {
 
       {/* Sync feedback banner */}
       {syncFeedback && (
-        <div className="bg-emerald-50 border border-emerald-200 text-emerald-800 px-4 py-3 rounded-xl text-xs font-medium flex items-center justify-between">
+        <div
+          className={`px-4 py-3 rounded-xl text-xs font-medium flex items-center justify-between border ${
+            syncFeedback.type === 'error'
+              ? 'bg-rose-50 border-rose-200 text-rose-800'
+              : 'bg-emerald-50 border-emerald-200 text-emerald-800'
+          }`}
+        >
           <div className="flex items-center gap-2">
-            <CheckCircle2 className="w-4 h-4 text-emerald-600" />
-            <span>{syncFeedback}</span>
+            <CheckCircle2 className={`w-4 h-4 ${syncFeedback.type === 'error' ? 'text-rose-600' : 'text-emerald-600'}`} />
+            <span>{syncFeedback.message}</span>
           </div>
           <button onClick={() => setSyncFeedback(null)} className="text-emerald-600 hover:text-emerald-900 font-bold">
             ×
@@ -436,9 +491,18 @@ export const AnalyticsDashboardView: React.FC = () => {
                   {(overview?.totals.engagement_rate ?? 0).toFixed(2)}%
                 </div>
                 <div className="flex items-center gap-1 mt-1 text-xs font-semibold">
-                  <span className="px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-700 text-[10px] font-bold">
-                    Standar Industri 4.5%
-                  </span>
+                  {(overview?.growth_percentage.engagement_rate ?? 0) >= 0 ? (
+                    <span className="text-emerald-600 flex items-center">
+                      <TrendingUp className="w-3.5 h-3.5 mr-0.5" />
+                      +{overview?.growth_percentage.engagement_rate ?? 0}%
+                    </span>
+                  ) : (
+                    <span className="text-rose-600 flex items-center">
+                      <TrendingDown className="w-3.5 h-3.5 mr-0.5" />
+                      {overview?.growth_percentage.engagement_rate ?? 0}%
+                    </span>
+                  )}
+                  <span className="text-slate-400 font-normal">vs lalu</span>
                 </div>
               </div>
             </div>
@@ -608,9 +672,23 @@ export const AnalyticsDashboardView: React.FC = () => {
                       />
                     )}
 
+                    {/* Polyline for Interactions (Emerald) */}
+                    {timeSeries.length > 1 && (
+                      <polyline
+                        fill="none"
+                        stroke="#10b981"
+                        strokeWidth="2"
+                        points={timeSeries.map((p, idx) => {
+                          const x = (idx / (timeSeries.length - 1)) * chartWidth;
+                          const y = chartHeight - (p.interactions / maxInteractionsInSeries) * (chartHeight - 20);
+                          return `${x},${y}`;
+                        }).join(' ')}
+                      />
+                    )}
+
                     {/* Hover points on SVG */}
                     {timeSeries.map((p, idx) => {
-                      const x = (idx / (timeSeries.length - 1)) * chartWidth;
+                      const x = timeSeries.length > 1 ? (idx / (timeSeries.length - 1)) * chartWidth : chartWidth / 2;
                       const yReach = chartHeight - (p.reach / maxReachInSeries) * (chartHeight - 20);
                       return (
                         <g key={p.date} className="cursor-pointer" onMouseEnter={() => setHoveredPoint(p)}>
@@ -674,7 +752,7 @@ export const AnalyticsDashboardView: React.FC = () => {
                     </h3>
                   </div>
                   <span className="text-xs text-slate-500 font-medium">
-                    {platforms.length} Platform Terhubung
+                    {platforms.filter((p) => p.posts_count > 0).length} Platform Aktif ({platforms.length} Didukung)
                   </span>
                 </div>
 
@@ -851,8 +929,8 @@ export const AnalyticsDashboardView: React.FC = () => {
                   >
                     <FileText className={`w-5 h-5 ${exportFormat === 'pdf' ? 'text-brand-600' : 'text-slate-400'}`} />
                     <div>
-                      <div className="text-xs font-bold text-navy-900">Dokumen PDF</div>
-                      <div className="text-[11px] text-slate-500">Siap cetak & presentasi</div>
+                      <div className="text-xs font-bold text-navy-900">Laporan HTML (Cetak PDF)</div>
+                      <div className="text-[11px] text-slate-500">Siap dibuka &amp; dicetak (.html)</div>
                     </div>
                   </button>
 
@@ -867,8 +945,8 @@ export const AnalyticsDashboardView: React.FC = () => {
                   >
                     <Table className={`w-5 h-5 ${exportFormat === 'xlsx' ? 'text-brand-600' : 'text-slate-400'}`} />
                     <div>
-                      <div className="text-xs font-bold text-navy-900">Excel / Spreadsheet</div>
-                      <div className="text-[11px] text-slate-500">Rekap data CSV UTF-8</div>
+                      <div className="text-xs font-bold text-navy-900">Spreadsheet CSV</div>
+                      <div className="text-[11px] text-slate-500">Rekap data CSV UTF-8 (.csv)</div>
                     </div>
                   </button>
                 </div>
@@ -879,7 +957,13 @@ export const AnalyticsDashboardView: React.FC = () => {
                 <div className="flex justify-between">
                   <span className="text-slate-400">Periode:</span>
                   <span className="font-semibold text-navy-900">
-                    {period === '7d' ? '7 Hari Terakhir' : period === '30d' ? '30 Hari Terakhir' : '90 Hari Terakhir'}
+                    {period === '7d'
+                      ? '7 Hari Terakhir'
+                      : period === '30d'
+                      ? '30 Hari Terakhir'
+                      : period === '90d'
+                      ? '90 Hari Terakhir'
+                      : `${customStartDate} s/d ${customEndDate}`}
                   </span>
                 </div>
                 <div className="flex justify-between">

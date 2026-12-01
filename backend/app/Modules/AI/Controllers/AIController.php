@@ -114,7 +114,10 @@ class AIController extends Controller
      */
     public function models(): JsonResponse
     {
-        $models = AiModel::where('is_active', true)->with('provider')->get();
+        $models = AiModel::where('is_active', true)
+            ->whereHas('provider', fn ($q) => $q->where('is_active', true))
+            ->with('provider')
+            ->get();
         return ApiResponse::success($models, 'Active AI models retrieved successfully.');
     }
 
@@ -137,6 +140,7 @@ class AIController extends Controller
     public function generateRewrite(Request $request): JsonResponse
     {
         $request->validate([
+            'brand_id' => ['nullable', 'uuid'],
             'text' => ['required', 'string'],
             'target_tone' => ['nullable', 'string', 'max:128'],
             'target_language' => ['nullable', 'string', 'max:10'],
@@ -148,7 +152,7 @@ class AIController extends Controller
 
         try {
             $result = $this->aiService->generateRewrite($companyId, $userId, $request->only([
-                'text', 'target_tone', 'target_language', 'model'
+                'brand_id', 'text', 'target_tone', 'target_language', 'model'
             ]));
             return ApiResponse::success($result, 'Content rewritten successfully.');
         } catch (Exception $e) {
@@ -163,6 +167,7 @@ class AIController extends Controller
     public function generateImagePrompt(Request $request): JsonResponse
     {
         $request->validate([
+            'brand_id' => ['nullable', 'uuid'],
             'topic' => ['required', 'string'],
             'platform' => ['nullable', 'string', 'max:32'],
             'visual_style' => ['nullable', 'string', 'max:128'],
@@ -175,7 +180,7 @@ class AIController extends Controller
 
         try {
             $result = $this->aiService->generateImagePrompt($companyId, $userId, $request->only([
-                'topic', 'platform', 'visual_style', 'aspect_ratio', 'model'
+                'brand_id', 'topic', 'platform', 'visual_style', 'aspect_ratio', 'model'
             ]));
             return ApiResponse::success($result, 'AI Image Prompts generated successfully.');
         } catch (Exception $e) {

@@ -2,6 +2,7 @@
 
 namespace App\Modules\Publishing\Commands;
 
+use App\Modules\Billing\Services\QuotaEnforcementService;
 use App\Modules\Content\Models\ContentPost;
 use App\Modules\Publishing\Jobs\PublishToSocialPlatformJob;
 use App\Modules\Publishing\Models\PublishingJob;
@@ -78,9 +79,13 @@ class DispatchScheduledPostsCommand extends Command
                     ]
                 );
 
-                PublishToSocialPlatformJob::dispatch($jobRecord->id)->onQueue($queueName);
-                $this->info("  -> Dispatched job [{$jobRecord->id}] to queue [{$queueName}].");
+                if ($jobRecord->wasRecentlyCreated) {
+                    PublishToSocialPlatformJob::dispatch($jobRecord->id)->onQueue($queueName);
+                    $this->info("  -> Dispatched job [{$jobRecord->id}] to queue [{$queueName}].");
+                }
             }
+
+            app(QuotaEnforcementService::class)->incrementMonthlyPosts($post->company_id);
         }
 
         return Command::SUCCESS;

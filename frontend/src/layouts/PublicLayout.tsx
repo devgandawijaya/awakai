@@ -26,7 +26,7 @@ export const PublicLayout: React.FC<PublicLayoutProps> = ({
                 Awak<span className="text-brand-600">Ai</span>
               </span>
               <span className="hidden sm:inline-block ml-2 text-xs font-semibold px-2 py-0.5 rounded-full bg-brand-50 text-brand-700 border border-brand-200">
-                SaaS v1.0
+                Multi-Tenant SaaS
               </span>
             </div>
           </div>

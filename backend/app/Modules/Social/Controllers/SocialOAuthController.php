@@ -22,15 +22,15 @@ class SocialOAuthController extends Controller
      */
     public function redirect(Request $request, string $platform): JsonResponse
     {
-        $request->validate([
-            'brand_id' => 'required|uuid|exists:brands,id',
-            'redirect_uri' => 'nullable|url',
-        ]);
-
         $companyId = app('current_company_id');
         if (!$companyId) {
             return ApiResponse::error('Company context missing.', null, 403);
         }
+
+        $request->validate([
+            'brand_id' => ['required', 'uuid', \Illuminate\Validation\Rule::exists('brands', 'id')->where('company_id', $companyId)],
+            'redirect_uri' => 'nullable|url',
+        ]);
 
         try {
             $authUrl = $this->oauthService->getAuthorizationUrl(
@@ -70,15 +70,15 @@ class SocialOAuthController extends Controller
                 return ApiResponse::success($account, 'Social account successfully connected.', 200);
             }
 
-            // Redirect back to frontend dashboard
-            $frontendUrl = config('app.frontend_url', 'http://localhost:3000');
-            return redirect("{$frontendUrl}/dashboard?tab=social&connected={$account->id}");
+            // Redirect back to frontend dashboard with platform code
+            $frontendUrl = rtrim(config('app.frontend_url', 'http://localhost:3000'), '/');
+            return redirect("{$frontendUrl}/dashboard?tab=social&connected=" . urlencode($platform));
         } catch (Exception $e) {
             if ($request->wantsJson()) {
                 return ApiResponse::error($e->getMessage(), null, 400);
             }
 
-            $frontendUrl = config('app.frontend_url', 'http://localhost:3000');
+            $frontendUrl = rtrim(config('app.frontend_url', 'http://localhost:3000'), '/');
             return redirect("{$frontendUrl}/dashboard?tab=social&error=" . urlencode($e->getMessage()));
         }
     }

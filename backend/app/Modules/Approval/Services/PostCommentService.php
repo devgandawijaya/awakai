@@ -24,10 +24,10 @@ class PostCommentService
             'created_at' => now(),
         ]);
 
-        // Notify post creator if comment is by another person
-        if ($post->created_by !== $user->id && $post->creator) {
+        // Notify post author if comment is by another person
+        if ($post->author_user_id !== $user->id && $post->author) {
             $this->notificationDispatcher->notifyUser(
-                user: $post->creator,
+                user: $post->author,
                 companyId: $companyId,
                 type: 'post_comment',
                 title: 'Komentar Baru pada Konten',

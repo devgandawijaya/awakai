@@ -89,4 +89,15 @@ class SocialAccountController extends Controller
 
         return ApiResponse::success($guides, 'Platform guides retrieved successfully.');
     }
+
+    /**
+     * Get active social platforms from database.
+     * GET /api/v1/social/platforms
+     */
+    public function platforms(): JsonResponse
+    {
+        $platforms = $this->accountService->getPlatforms();
+
+        return ApiResponse::success($platforms, 'Social platforms retrieved successfully.');
+    }
 }

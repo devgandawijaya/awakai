@@ -17,6 +17,80 @@ class AIGenerationService
     ) {}
 
     /**
+     * Hitung biaya & potong kredit (kredit tidak dipotong jika memakai BYOK atau mode simulasi fallback).
+     */
+    protected function meterResult(
+        string $companyId,
+        string $userId,
+        string $featureType,
+        $adapter,
+        $result,
+        string $modelCode
+    ): array {
+        $executedModel = $result->modelUsed ?: $modelCode;
+        $billingAdapter = $executedModel !== $modelCode ? AIProviderFactory::make($executedModel) : $adapter;
+        $isSimulated = (bool) ($result->rawResponse['simulated'] ?? false);
+        $cost = ($result->isByok || $isSimulated)
+            ? 0
+            : $billingAdapter->calculateCost($result->promptTokens, $result->completionTokens, $executedModel);
+
+        $metering = $this->meteringService->deductCredits(
+            $companyId,
+            $userId,
+            $featureType,
+            $result->promptTokens,
+            $result->completionTokens,
+            $cost,
+            $executedModel
+        );
+
+        return [
+            'metering' => $metering,
+            'is_simulated' => $isSimulated,
+        ];
+    }
+
+    protected function dispatchAndMeter(
+        string $companyId,
+        string $userId,
+        string $featureType,
+        AIPromptPayloadDTO $payload,
+        string $modelCode,
+        string $errorPrefix
+    ): array {
+        // Cegah pemanggilan API LLM berbayar jika saldo 0 saat tidak memakai BYOK
+        $company = \App\Modules\Company\Models\Company::find($companyId);
+        $providerName = str_starts_with(strtolower($modelCode), 'gpt') ? 'openai' : 'gemini';
+        $hasByok = $company && $company->custom_ai_enabled && !empty($company->getCustomApiKey($providerName));
+        if (!$hasByok) {
+            $provider = \App\Modules\AI\Models\AiProvider::where('name', $providerName)->where('is_active', true)->first();
+            $platformKey = $provider?->getApiKey() ?: config("services.{$providerName}.api_key");
+            $hasRealPlatformKey = !empty($platformKey) && !str_contains($platformKey, 'mock') && !str_contains($platformKey, 'demo');
+            if ($hasRealPlatformKey) {
+                $balance = $this->meteringService->getBalance($companyId)['credit_balance'] ?? 0;
+                if ($balance <= 0) {
+                    throw new Exception('Saldo kredit AI Anda habis (0). Silakan upgrade paket, top-up kredit, atau aktifkan API Key BYOK.');
+                }
+            }
+        }
+
+        $adapter = AIProviderFactory::make($modelCode);
+        $result = $adapter->generateText($payload);
+
+        if (!$result->success) {
+            throw new Exception("{$errorPrefix}: {$result->errorMessage}");
+        }
+
+        $meter = $this->meterResult($companyId, $userId, $featureType, $adapter, $result, $modelCode);
+
+        return [
+            'result' => $result,
+            'metering' => $meter['metering'],
+            'is_simulated' => $meter['is_simulated'],
+        ];
+    }
+
+    /**
      * Generate engaging platform-optimized captions matching Brand Voice.
      */
     public function generateCaption(string $companyId, string $userId, array $params): array
@@ -52,7 +126,8 @@ PROMPT;
             userPrompt: $userPrompt,
             modelCode: $modelCode,
             temperature: 0.7,
-            requireJson: true
+            requireJson: true,
+            companyId: $companyId
         );
 
         $adapter = AIProviderFactory::make($modelCode);
@@ -62,16 +137,8 @@ PROMPT;
             throw new Exception("AI Caption Generation gagal: {$result->errorMessage}");
         }
 
-        $cost = $adapter->calculateCost($result->promptTokens, $result->completionTokens, $modelCode);
-        $metering = $this->meteringService->deductCredits(
-            $companyId,
-            $userId,
-            'caption_generator',
-            $result->promptTokens,
-            $result->completionTokens,
-            $cost,
-            $modelCode
-        );
+        $meter = $this->meterResult($companyId, $userId, 'caption_generator', $adapter, $result, $modelCode);
+        $metering = $meter['metering'];
 
         $structured = $result->structuredData ?? [];
         $captions = $structured['captions'] ?? [
@@ -87,6 +154,8 @@ PROMPT;
             'captions' => $captions,
             'credits_used' => $metering['credits_used'],
             'remaining_credits' => $metering['remaining_credits'],
+            'is_byok' => $result->isByok,
+            'is_simulated' => $meter['is_simulated'],
         ];
     }
 
@@ -123,7 +192,8 @@ PROMPT;
             userPrompt: $userPrompt,
             modelCode: $modelCode,
             temperature: 0.6,
-            requireJson: true
+            requireJson: true,
+            companyId: $companyId
         );
 
         $adapter = AIProviderFactory::make($modelCode);
@@ -133,16 +203,8 @@ PROMPT;
             throw new Exception("AI Hashtag Generation gagal: {$result->errorMessage}");
         }
 
-        $cost = $adapter->calculateCost($result->promptTokens, $result->completionTokens, $modelCode);
-        $metering = $this->meteringService->deductCredits(
-            $companyId,
-            $userId,
-            'hashtag_generator',
-            $result->promptTokens,
-            $result->completionTokens,
-            $cost,
-            $modelCode
-        );
+        $meter = $this->meterResult($companyId, $userId, 'hashtag_generator', $adapter, $result, $modelCode);
+        $metering = $meter['metering'];
 
         $structured = $result->structuredData ?? [];
 
@@ -151,6 +213,8 @@ PROMPT;
             'all_hashtags' => $structured['all_hashtags'] ?? [],
             'credits_used' => $metering['credits_used'],
             'remaining_credits' => $metering['remaining_credits'],
+            'is_byok' => $result->isByok,
+            'is_simulated' => $meter['is_simulated'],
         ];
     }
 
@@ -190,7 +254,8 @@ PROMPT;
             userPrompt: $userPrompt,
             modelCode: $modelCode,
             temperature: 0.8,
-            requireJson: true
+            requireJson: true,
+            companyId: $companyId
         );
 
         $adapter = AIProviderFactory::make($modelCode);
@@ -200,16 +265,8 @@ PROMPT;
             throw new Exception("AI Content Idea Generation gagal: {$result->errorMessage}");
         }
 
-        $cost = $adapter->calculateCost($result->promptTokens, $result->completionTokens, $modelCode);
-        $metering = $this->meteringService->deductCredits(
-            $companyId,
-            $userId,
-            'idea_generator',
-            $result->promptTokens,
-            $result->completionTokens,
-            $cost,
-            $modelCode
-        );
+        $meter = $this->meterResult($companyId, $userId, 'idea_generator', $adapter, $result, $modelCode);
+        $metering = $meter['metering'];
 
         $structured = $result->structuredData ?? [];
 
@@ -217,6 +274,8 @@ PROMPT;
             'ideas' => $structured['ideas'] ?? [],
             'credits_used' => $metering['credits_used'],
             'remaining_credits' => $metering['remaining_credits'],
+            'is_byok' => $result->isByok,
+            'is_simulated' => $meter['is_simulated'],
         ];
     }
 
@@ -264,7 +323,8 @@ PROMPT;
             userPrompt: $userPrompt,
             modelCode: $modelCode,
             temperature: 0.7,
-            requireJson: true
+            requireJson: true,
+            companyId: $companyId
         );
 
         $adapter = AIProviderFactory::make($modelCode);
@@ -274,16 +334,8 @@ PROMPT;
             throw new Exception("AI Video Script Generation gagal: {$result->errorMessage}");
         }
 
-        $cost = $adapter->calculateCost($result->promptTokens, $result->completionTokens, $modelCode);
-        $metering = $this->meteringService->deductCredits(
-            $companyId,
-            $userId,
-            'script_generator',
-            $result->promptTokens,
-            $result->completionTokens,
-            $cost,
-            $modelCode
-        );
+        $meter = $this->meterResult($companyId, $userId, 'script_generator', $adapter, $result, $modelCode);
+        $metering = $meter['metering'];
 
         $structured = $result->structuredData ?? [];
 
@@ -291,6 +343,8 @@ PROMPT;
             'script' => $structured,
             'credits_used' => $metering['credits_used'],
             'remaining_credits' => $metering['remaining_credits'],
+            'is_byok' => $result->isByok,
+            'is_simulated' => $meter['is_simulated'],
         ];
     }
 
@@ -307,10 +361,13 @@ PROMPT;
         $systemPrompt = $this->contextBuilder->build($brand, $language);
 
         $userPrompt = <<<PROMPT
-Ubah dan daur ulang (repurpose) teks/artikel berikut menjadi postingan media sosial yang siap terbit untuk 3 platform: Instagram, LinkedIn, dan Telegram.
+Ubah dan daur ulang (repurpose) teks/artikel berikut menjadi postingan media sosial yang siap terbit untuk SELURUH 6 platform: Instagram, Facebook, YouTube, TikTok, LinkedIn, dan Telegram.
 Sesuaikan gaya bahasa masing-masing:
-- Instagram: Visual-oriented, engaging hook, emoji pas, bullet points, CTA link in bio.
-- LinkedIn: Profesional, thought-leadership, storytelling, insight bisnis.
+- Instagram: Visual-oriented, hook kuat, emoji pas, bullet points, CTA link in bio.
+- Facebook: Ramah komunitas, storytelling ringkas, mengundang diskusi/komentar.
+- YouTube: Judul & deskripsi Shorts/Video yang SEO-friendly dan mengundang subscribe.
+- TikTok: Hook 3 detik pertama yang punchy, bahasa santai dan cepat.
+- LinkedIn: Profesional, thought-leadership, insight bisnis.
 - Telegram: Ringkas, to-the-point, informatif, format teks rapi.
 
 Teks Sumber:
@@ -323,6 +380,21 @@ Patuhi struktur JSON berikut:
       "platform": "instagram",
       "caption": "Caption lengkap untuk Instagram",
       "hashtags": ["#tag1", "#tag2"]
+    },
+    {
+      "platform": "facebook",
+      "caption": "Postingan lengkap untuk Facebook Page",
+      "hashtags": ["#tag1", "#tag2"]
+    },
+    {
+      "platform": "youtube",
+      "caption": "Judul & deskripsi video/Shorts YouTube",
+      "hashtags": ["#Shorts", "#tag1"]
+    },
+    {
+      "platform": "tiktok",
+      "caption": "Caption & hook singkat untuk TikTok",
+      "hashtags": ["#fyp", "#tag1"]
     },
     {
       "platform": "linkedin",
@@ -343,7 +415,8 @@ PROMPT;
             userPrompt: $userPrompt,
             modelCode: $modelCode,
             temperature: 0.7,
-            requireJson: true
+            requireJson: true,
+            companyId: $companyId
         );
 
         $adapter = AIProviderFactory::make($modelCode);
@@ -353,16 +426,8 @@ PROMPT;
             throw new Exception("AI Repurposing gagal: {$result->errorMessage}");
         }
 
-        $cost = $adapter->calculateCost($result->promptTokens, $result->completionTokens, $modelCode);
-        $metering = $this->meteringService->deductCredits(
-            $companyId,
-            $userId,
-            'repurpose_generator',
-            $result->promptTokens,
-            $result->completionTokens,
-            $cost,
-            $modelCode
-        );
+        $meter = $this->meterResult($companyId, $userId, 'repurpose_generator', $adapter, $result, $modelCode);
+        $metering = $meter['metering'];
 
         $structured = $result->structuredData ?? [];
 
@@ -370,6 +435,8 @@ PROMPT;
             'variants' => $structured['variants'] ?? [],
             'credits_used' => $metering['credits_used'],
             'remaining_credits' => $metering['remaining_credits'],
+            'is_byok' => $result->isByok,
+            'is_simulated' => $meter['is_simulated'],
         ];
     }
 
@@ -384,6 +451,12 @@ PROMPT;
         $modelCode = $params['model'] ?? 'gemini-2.0-flash';
 
         $systemPrompt = "Anda adalah Social Media Copy Doctor & Multilingual Translator profesional. Tugas Anda adalah menulis ulang teks agar lebih segar, bertenaga, sesuai nada bicara (tone) yang diminta, serta menerjemahkan jika bahasa tujuan berbeda.";
+        if (!empty($params['brand_id'])) {
+            $brand = Brand::where('company_id', $companyId)->with('guidelines')->find($params['brand_id']);
+            if ($brand) {
+                $systemPrompt .= "\n\n" . $this->contextBuilder->build($brand, $targetLanguage, $targetTone);
+            }
+        }
 
         $userPrompt = <<<PROMPT
 Tulis ulang teks berikut dengan target nada bicara: "{$targetTone}" dan bahasa target: "{$targetLanguage}".
@@ -412,7 +485,8 @@ PROMPT;
             userPrompt: $userPrompt,
             modelCode: $modelCode,
             temperature: 0.7,
-            requireJson: true
+            requireJson: true,
+            companyId: $companyId
         );
 
         $adapter = AIProviderFactory::make($modelCode);
@@ -422,16 +496,8 @@ PROMPT;
             throw new Exception("AI Rewrite gagal: {$result->errorMessage}");
         }
 
-        $cost = $adapter->calculateCost($result->promptTokens, $result->completionTokens, $modelCode);
-        $metering = $this->meteringService->deductCredits(
-            $companyId,
-            $userId,
-            'rewrite_generator',
-            $result->promptTokens,
-            $result->completionTokens,
-            $cost,
-            $modelCode
-        );
+        $meter = $this->meterResult($companyId, $userId, 'rewrite_generator', $adapter, $result, $modelCode);
+        $metering = $meter['metering'];
 
         $structured = $result->structuredData ?? [];
 
@@ -439,6 +505,8 @@ PROMPT;
             'rewrites' => $structured['rewrites'] ?? [],
             'credits_used' => $metering['credits_used'],
             'remaining_credits' => $metering['remaining_credits'],
+            'is_byok' => $result->isByok,
+            'is_simulated' => $meter['is_simulated'],
         ];
     }
 
@@ -454,6 +522,12 @@ PROMPT;
         $modelCode = $params['model'] ?? 'gemini-2.0-flash';
 
         $systemPrompt = "Anda adalah AI Visual Director dan Senior Prompt Engineer untuk Midjourney v6, DALL-E 3, dan Imagen 3.";
+        if (!empty($params['brand_id'])) {
+            $brand = Brand::where('company_id', $companyId)->with('guidelines')->find($params['brand_id']);
+            if ($brand) {
+                $systemPrompt .= "\n\n" . $this->contextBuilder->build($brand, 'en');
+            }
+        }
 
         $userPrompt = <<<PROMPT
 Buatkan prompt visual berkualitas tinggi untuk thumbnail/konten media sosial:
@@ -481,7 +555,8 @@ PROMPT;
             userPrompt: $userPrompt,
             modelCode: $modelCode,
             temperature: 0.7,
-            requireJson: true
+            requireJson: true,
+            companyId: $companyId
         );
 
         $adapter = AIProviderFactory::make($modelCode);
@@ -491,16 +566,8 @@ PROMPT;
             throw new Exception("AI Image Prompt Generation gagal: {$result->errorMessage}");
         }
 
-        $cost = $adapter->calculateCost($result->promptTokens, $result->completionTokens, $modelCode);
-        $metering = $this->meteringService->deductCredits(
-            $companyId,
-            $userId,
-            'image_prompt_generator',
-            $result->promptTokens,
-            $result->completionTokens,
-            $cost,
-            $modelCode
-        );
+        $meter = $this->meterResult($companyId, $userId, 'image_prompt_generator', $adapter, $result, $modelCode);
+        $metering = $meter['metering'];
 
         $structured = $result->structuredData ?? [];
 
@@ -508,6 +575,8 @@ PROMPT;
             'image_prompts' => $structured['image_prompts'] ?? [],
             'credits_used' => $metering['credits_used'],
             'remaining_credits' => $metering['remaining_credits'],
+            'is_byok' => $result->isByok,
+            'is_simulated' => $meter['is_simulated'],
         ];
     }
 
@@ -575,7 +644,7 @@ Konten Hasil Ekstraksi:
 Tugas Anda:
 1. Buat ringkasan singkat dalam 2-3 kalimat (summary).
 2. Ekstrak 3-5 poin penting (key_takeaways).
-3. Buatkan draf postingan siap rilis untuk Instagram, LinkedIn, Telegram, dan TikTok.
+3. Buatkan draf postingan siap rilis untuk SELURUH 6 platform sosial media: Instagram, Facebook, YouTube, TikTok, LinkedIn, dan Telegram.
 4. Buatkan 5-8 trending hashtags (#) yang relevan.
 
 Patuhi struktur JSON berikut:
@@ -594,6 +663,24 @@ Patuhi struktur JSON berikut:
       "hashtags": ["#tag1", "#tag2"]
     },
     {
+      "platform": "facebook",
+      "hook": "Diskusi Komunitas & Insight Utama",
+      "caption": "Postingan Facebook Page yang ramah dan mengundang komentar.",
+      "hashtags": ["#tag1", "#tag2"]
+    },
+    {
+      "platform": "youtube",
+      "hook": "Judul Video / Shorts SEO-Friendly",
+      "caption": "Deskripsi ringkas untuk YouTube Shorts / Video lengkap dengan ajakan subscribe.",
+      "hashtags": ["#Shorts", "#tag1"]
+    },
+    {
+      "platform": "tiktok",
+      "hook": "Konsep hook 3 detik video",
+      "caption": "Deskripsi singkat video TikTok.",
+      "hashtags": ["#fyp", "#tag1"]
+    },
+    {
       "platform": "linkedin",
       "hook": "Perspektif Industri & Bisnis",
       "caption": "Postingan LinkedIn bernada profesional dan mendalam.",
@@ -604,12 +691,6 @@ Patuhi struktur JSON berikut:
       "hook": "⚡️ Ringkasan Cepat",
       "caption": "Poin-poin penting untuk dibagikan di channel Telegram.",
       "hashtags": ["#tag1"]
-    },
-    {
-      "platform": "tiktok",
-      "hook": "Konsep hook 3 detik video",
-      "caption": "Deskripsi singkat video TikTok.",
-      "hashtags": ["#tag1", "#tag2"]
     }
   ],
   "trending_hashtags": ["#tag1", "#tag2", "#tag3"]
@@ -632,16 +713,8 @@ PROMPT;
             throw new Exception("AI URL Generation gagal: {$result->errorMessage}");
         }
 
-        $cost = $result->isByok ? 0 : $adapter->calculateCost($result->promptTokens, $result->completionTokens, $modelCode);
-        $metering = $this->meteringService->deductCredits(
-            $companyId,
-            $userId,
-            'url_content_generator',
-            $result->promptTokens,
-            $result->completionTokens,
-            $cost,
-            $modelCode
-        );
+        $meter = $this->meterResult($companyId, $userId, 'url_content_generator', $adapter, $result, $modelCode);
+        $metering = $meter['metering'];
 
         $structured = $result->structuredData ?? [];
 
@@ -655,6 +728,7 @@ PROMPT;
             'credits_used' => $metering['credits_used'],
             'remaining_credits' => $metering['remaining_credits'],
             'is_byok' => $result->isByok,
+            'is_simulated' => $meter['is_simulated'],
         ];
     }
 
@@ -714,16 +788,18 @@ PROMPT;
 
             // 3. Prompting AI Gemini Multimodal
             $systemPrompt = $this->contextBuilder->build($brand, $language);
+            $audioHint = $audioBase64
+                ? "Trek suara dari video tersebut telah disertakan dalam data audio input.\nDengarkan dan analisis konten pembicaraan dalam video tersebut, kemudian buatkan:"
+                : "Ekstraksi trek audio tidak tersedia pada lingkungan ini; susun materi berdasarkan konteks judul berkas dan durasi video, kemudian buatkan:";
+
             $userPrompt = <<<PROMPT
 Anda adalah AI Video Producer dan Senior Social Media Strategist.
 Pengguna telah mengunggah video lokal berjudul "{$originalFilename}" dengan durasi sekitar {$durationSeconds} detik.
-Trek suara dari video tersebut telah disertakan dalam data audio input.
-
-Dengarkan dan analisis konten pembicaraan dalam video tersebut, kemudian buatkan:
+{$audioHint}
 1. Video Summary: Ringkasan singkat topik video (2-3 kalimat).
 2. Viral Hook: 1 kalimat pembuka 3 detik pertama yang sangat memikat untuk Reels/TikTok.
 3. Key Timestamps: Daftar babak / pembahasan utama dalam format waktu (misal 00:00, 00:15, dst).
-4. Social Media Posts: Postingan lengkap siap rilis untuk Instagram Reels, TikTok, YouTube Shorts, dan LinkedIn.
+4. Social Media Posts: Postingan lengkap siap rilis untuk SELURUH 6 platform: Instagram, Facebook, YouTube, TikTok, LinkedIn, dan Telegram.
 5. Trending Hashtags: 5-8 tagar populer yang relevan.
 
 Patuhi struktur JSON berikut:
@@ -742,22 +818,34 @@ Patuhi struktur JSON berikut:
       "hashtags": ["#tag1", "#tag2"]
     },
     {
-      "platform": "tiktok",
-      "hook": "Hook tiktok",
-      "caption": "Deskripsi singkat tiktok",
+      "platform": "facebook",
+      "hook": "Hook Facebook Video",
+      "caption": "Deskripsi video Facebook Page untuk engagement audiens",
       "hashtags": ["#tag1", "#tag2"]
     },
     {
       "platform": "youtube",
       "hook": "Judul Shorts menarik",
       "caption": "Deskripsi YouTube Shorts",
-      "hashtags": ["#tag1"]
+      "hashtags": ["#Shorts", "#tag1"]
+    },
+    {
+      "platform": "tiktok",
+      "hook": "Hook tiktok",
+      "caption": "Deskripsi singkat tiktok",
+      "hashtags": ["#fyp", "#tag1"]
     },
     {
       "platform": "linkedin",
       "hook": "Wawasan kepemimpinan",
       "caption": "Postingan profesional LinkedIn",
       "hashtags": ["#tag1", "#tag2"]
+    },
+    {
+      "platform": "telegram",
+      "hook": "Ringkasan Video",
+      "caption": "Highlight pesan video untuk channel Telegram",
+      "hashtags": ["#tag1"]
     }
   ],
   "trending_hashtags": ["#tag1", "#tag2", "#tag3"]
@@ -786,16 +874,8 @@ PROMPT;
                 throw new Exception("AI Video Analysis gagal: {$result->errorMessage}");
             }
 
-            $cost = $result->isByok ? 0 : $adapter->calculateCost($result->promptTokens, $result->completionTokens, $modelCode);
-            $metering = $this->meteringService->deductCredits(
-                $companyId,
-                $userId,
-                'video_content_generator',
-                $result->promptTokens,
-                $result->completionTokens,
-                $cost,
-                $modelCode
-            );
+            $meter = $this->meterResult($companyId, $userId, 'video_content_generator', $adapter, $result, $modelCode);
+            $metering = $meter['metering'];
 
             $structured = $result->structuredData ?? [];
 
@@ -810,6 +890,7 @@ PROMPT;
                 'credits_used' => $metering['credits_used'],
                 'remaining_credits' => $metering['remaining_credits'],
                 'is_byok' => $result->isByok,
+                'is_simulated' => $meter['is_simulated'],
             ];
         } finally {
             if (file_exists($videoTempPath)) {

@@ -24,6 +24,10 @@ class AiProvider extends Model
         'created_at',
     ];
 
+    protected $hidden = [
+        'encrypted_api_key',
+    ];
+
     protected $casts = [
         'is_active' => 'boolean',
         'created_at' => 'datetime',

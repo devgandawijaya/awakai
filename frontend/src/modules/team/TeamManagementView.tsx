@@ -20,13 +20,19 @@ import { useWorkspaceStore } from '../../stores/workspaceStore';
 
 export const TeamManagementView: React.FC = () => {
   const { user } = useAuthStore();
-  const { activeCompany, quota } = useWorkspaceStore();
+  const { activeCompany, setActiveCompany, quota, setQuota } = useWorkspaceStore();
 
   const [members, setMembers] = useState<TeamMember[]>([]);
   const [roles, setRoles] = useState<RoleItem[]>([]);
   const [loading, setLoading] = useState<boolean>(true);
   const [actionLoading, setActionLoading] = useState<boolean>(false);
   const [feedback, setFeedback] = useState<{ type: 'success' | 'error'; message: string } | null>(null);
+  const [modalError, setModalError] = useState<string | null>(null);
+
+  const perms = activeCompany?.permissions;
+  const canInvite = Boolean(user?.is_super_admin || perms?.includes('*') || perms?.includes('team.invite'));
+  const canUpdateRole = Boolean(user?.is_super_admin || perms?.includes('*') || perms?.includes('team.update_role'));
+  const canRemoveMember = Boolean(user?.is_super_admin || perms?.includes('*') || perms?.includes('team.remove_member'));
 
   // Invite Modal State
   const [isInviteModalOpen, setIsInviteModalOpen] = useState<boolean>(false);
@@ -41,9 +47,10 @@ export const TeamManagementView: React.FC = () => {
   const fetchTeamData = async () => {
     setLoading(true);
     try {
-      const [membersRes, rolesRes] = await Promise.all([
+      const [membersRes, rolesRes, profileRes] = await Promise.all([
         api.get('/team/members'),
         api.get('/team/roles'),
+        api.get('/company/profile').catch(() => null),
       ]);
 
       if (membersRes.data.success) {
@@ -51,6 +58,9 @@ export const TeamManagementView: React.FC = () => {
       }
       if (rolesRes.data.success) {
         setRoles(rolesRes.data.data);
+      }
+      if (profileRes?.data?.success && profileRes.data.data.quotas) {
+        setQuota(profileRes.data.data.quotas);
       }
     } catch (err: any) {
       console.error('Gagal mengambil data tim:', err);
@@ -67,6 +77,7 @@ export const TeamManagementView: React.FC = () => {
     e.preventDefault();
     setActionLoading(true);
     setFeedback(null);
+    setModalError(null);
 
     try {
       const res = await api.post('/team/members/invite', {
@@ -83,11 +94,12 @@ export const TeamManagementView: React.FC = () => {
         setIsInviteModalOpen(false);
         setInviteEmail('');
         setInviteName('');
-        setInviteRole('content_creator');
+        setInviteRole(roles[0]?.name || 'content_creator');
         fetchTeamData();
       }
     } catch (err: any) {
       const msg = err.response?.data?.message || 'Gagal mengundang anggota tim.';
+      setModalError(msg);
       setFeedback({ type: 'error', message: msg });
     } finally {
       setActionLoading(false);
@@ -100,6 +112,7 @@ export const TeamManagementView: React.FC = () => {
 
     setActionLoading(true);
     setFeedback(null);
+    setModalError(null);
 
     try {
       const res = await api.put(`/team/members/${editingMember.id}/role`, {
@@ -107,15 +120,23 @@ export const TeamManagementView: React.FC = () => {
       });
 
       if (res.data.success) {
+        const roleLabel = roles.find((r) => r.name === selectedRole)?.display_name || selectedRole;
         setFeedback({
           type: 'success',
-          message: `Peran ${editingMember.name} berhasil diperbarui menjadi ${selectedRole}!`,
+          message: `Peran ${editingMember.name} berhasil diperbarui menjadi ${roleLabel}!`,
         });
+        if (editingMember.id === user?.id && activeCompany) {
+          const sw = await api.post('/auth/switch-workspace', { company_id: activeCompany.id }).catch(() => null);
+          if (sw?.data?.success && sw.data.data?.active_company) {
+            setActiveCompany(sw.data.data.active_company);
+          }
+        }
         setEditingMember(null);
         fetchTeamData();
       }
     } catch (err: any) {
       const msg = err.response?.data?.message || 'Gagal memperbarui peran anggota.';
+      setModalError(msg);
       setFeedback({ type: 'error', message: msg });
     } finally {
       setActionLoading(false);
@@ -206,8 +227,8 @@ export const TeamManagementView: React.FC = () => {
     }
   };
 
-  const usedMembers = quota?.used_team_members || members.length || 1;
-  const maxMembers = quota?.max_team_members || 5;
+  const usedMembers = quota?.used_team_members ?? members.length;
+  const maxMembers = quota?.max_team_members ?? 1;
 
   return (
     <div className="space-y-6">
@@ -226,16 +247,19 @@ export const TeamManagementView: React.FC = () => {
           </p>
         </div>
 
-        <button
-          onClick={() => {
-            setFeedback(null);
-            setIsInviteModalOpen(true);
-          }}
-          className="px-5 py-2.5 rounded-xl gradient-ai-bg text-white font-bold text-xs shadow-md shadow-brand-500/20 hover:opacity-95 transition-all flex items-center space-x-2"
-        >
-          <UserPlus className="w-4 h-4" />
-          <span>Undang Anggota Tim</span>
-        </button>
+        {canInvite && (
+          <button
+            onClick={() => {
+              setFeedback(null);
+              setModalError(null);
+              setIsInviteModalOpen(true);
+            }}
+            className="px-5 py-2.5 rounded-xl gradient-ai-bg text-white font-bold text-xs shadow-md shadow-brand-500/20 hover:opacity-95 transition-all flex items-center space-x-2"
+          >
+            <UserPlus className="w-4 h-4" />
+            <span>Undang Anggota Tim</span>
+          </button>
+        )}
       </div>
 
       {/* Quota Banner & Feedback Message */}
@@ -277,14 +301,17 @@ export const TeamManagementView: React.FC = () => {
         </div>
 
         <div className="bg-white p-5 rounded-2xl border border-slate-200 shadow-sm md:col-span-2">
-          <div className="text-xs font-bold text-slate-500 uppercase tracking-wider mb-2">Tingkatan Peran Built-In</div>
+          <div className="text-xs font-bold text-slate-500 uppercase tracking-wider mb-2">Tingkatan Peran Built-In ({roles.length} Peran)</div>
           <div className="flex flex-wrap gap-2 text-[11px]">
-            <span className="px-2 py-0.5 rounded-md bg-purple-50 text-purple-700 font-semibold border border-purple-100">Owner (Full + Billing)</span>
-            <span className="px-2 py-0.5 rounded-md bg-blue-50 text-blue-700 font-semibold border border-blue-100">Admin (Manajemen Tim)</span>
-            <span className="px-2 py-0.5 rounded-md bg-emerald-50 text-emerald-700 font-semibold border border-emerald-100">Manager (Review & Schedule)</span>
-            <span className="px-2 py-0.5 rounded-md bg-cyan-50 text-cyan-700 font-semibold border border-cyan-100">Content Creator (Draft & AI)</span>
-            <span className="px-2 py-0.5 rounded-md bg-violet-50 text-violet-700 font-semibold border border-violet-100">Publisher (Publish Approved)</span>
-            <span className="px-2 py-0.5 rounded-md bg-pink-50 text-pink-700 font-semibold border border-pink-100">Analyst (Laporan)</span>
+            {roles.map((r) => (
+              <span
+                key={r.id}
+                title={r.description}
+                className="px-2.5 py-0.5 rounded-md bg-slate-50 text-slate-700 font-semibold border border-slate-200"
+              >
+                {r.display_name}
+              </span>
+            ))}
           </div>
           <p className="text-[11px] text-slate-400 mt-2">
             Setiap peran dilengkapi batasan hak akses granular untuk mencegah publikasi tanpa izin dan kebocoran data.
@@ -365,17 +392,20 @@ export const TeamManagementView: React.FC = () => {
                       <div className="flex items-center justify-end space-x-2">
                         {!member.is_owner && (
                           <>
-                            <button
-                              onClick={() => {
-                                setEditingMember(member);
-                                setSelectedRole(member.role);
-                              }}
-                              className="p-1.5 text-slate-500 hover:text-brand-600 hover:bg-slate-100 rounded-lg transition-colors"
-                              title="Ubah Peran"
-                            >
-                              <Edit2 className="w-3.5 h-3.5" />
-                            </button>
-                            {member.id !== user?.id && (
+                            {canUpdateRole && (
+                              <button
+                                onClick={() => {
+                                  setModalError(null);
+                                  setEditingMember(member);
+                                  setSelectedRole(member.role);
+                                }}
+                                className="p-1.5 text-slate-500 hover:text-brand-600 hover:bg-slate-100 rounded-lg transition-colors"
+                                title="Ubah Peran"
+                              >
+                                <Edit2 className="w-3.5 h-3.5" />
+                              </button>
+                            )}
+                            {canRemoveMember && member.id !== user?.id && (
                               <button
                                 onClick={() => handleRemoveMember(member)}
                                 className="p-1.5 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-lg transition-colors"
@@ -417,6 +447,12 @@ export const TeamManagementView: React.FC = () => {
             </div>
 
             <form onSubmit={handleInviteSubmit} className="p-6 space-y-4">
+              {modalError && (
+                <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-800 text-xs font-semibold flex items-center gap-2">
+                  <AlertCircle className="w-4 h-4 shrink-0" />
+                  <span>{modalError}</span>
+                </div>
+              )}
               <div>
                 <label className="block text-xs font-bold text-slate-700 mb-1">
                   Alamat Email Kolaborator <span className="text-rose-500">*</span>
@@ -507,6 +543,12 @@ export const TeamManagementView: React.FC = () => {
             </div>
 
             <form onSubmit={handleUpdateRole} className="p-6 space-y-4">
+              {modalError && (
+                <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-800 text-xs font-semibold flex items-center gap-2">
+                  <AlertCircle className="w-4 h-4 shrink-0" />
+                  <span>{modalError}</span>
+                </div>
+              )}
               <div className="p-3 rounded-xl bg-slate-50 border border-slate-100 text-xs">
                 <div className="font-bold text-navy-900">{editingMember.name}</div>
                 <div className="text-slate-500">{editingMember.email}</div>

@@ -69,4 +69,40 @@ class ApiResponse
             ]
         );
     }
+
+    /**
+     * Alias kompatibel untuk paginated().
+     */
+    public static function paginate(
+        mixed $paginator,
+        string $message = 'Data retrieved successfully'
+    ): JsonResponse {
+        return self::paginated($paginator, $message);
+    }
+
+    /**
+     * Mengembalikan respons 201 Created.
+     */
+    public static function created(
+        mixed $data = null,
+        string $message = 'Resource created successfully'
+    ): JsonResponse {
+        return self::success($data, $message, 201);
+    }
+
+    /**
+     * Mengembalikan respons 404 Not Found.
+     */
+    public static function notFound(string $message = 'Resource not found'): JsonResponse
+    {
+        return self::error($message, null, 404, 'ERR_NOT_FOUND');
+    }
+
+    /**
+     * Mengembalikan respons 403 Forbidden.
+     */
+    public static function forbidden(string $message = 'Forbidden'): JsonResponse
+    {
+        return self::error($message, null, 403, 'ERR_FORBIDDEN');
+    }
 }

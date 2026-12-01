@@ -27,12 +27,14 @@ class CheckTenantQuota
             ], Response::HTTP_BAD_REQUEST);
         }
 
+        $uploadBytes = $request->file('file')?->getSize() ?? 0;
+
         $isAllowed = match ($feature) {
             'brands' => $this->quotaService->canCreateBrand($companyId),
             'social_accounts' => $this->quotaService->canConnectSocialAccount($companyId),
             'posts' => $this->quotaService->canPublishPost($companyId),
             'members' => $this->quotaService->canAddTeamMember($companyId),
-            'storage' => $this->quotaService->canUseStorage($companyId, 5 * 1024 * 1024), // 5MB buffer check
+            'storage' => $this->quotaService->canUseStorage($companyId, (int) $uploadBytes),
             default => true,
         };
 

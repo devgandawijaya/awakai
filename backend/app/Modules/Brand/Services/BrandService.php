@@ -2,6 +2,7 @@
 
 namespace App\Modules\Brand\Services;
 
+use App\Modules\Billing\Services\QuotaEnforcementService;
 use App\Modules\Brand\Models\Brand;
 use App\Modules\Brand\Models\BrandGuideline;
 use App\Modules\Company\Models\UsageQuota;
@@ -11,6 +12,10 @@ use Illuminate\Validation\ValidationException;
 
 class BrandService
 {
+    public function __construct(
+        protected QuotaEnforcementService $quotaService
+    ) {}
+
     /**
      * Dapatkan daftar seluruh brand milik perusahaan aktif.
      */
@@ -20,18 +25,17 @@ class BrandService
     }
 
     /**
-     * Buat brand baru dengan penegakan kuota paket.
+     * Buat brand baru dengan penegakan kuota paket aktif.
      */
     public function createBrand(string $companyId, array $data): Brand
     {
         return DB::transaction(function () use ($companyId, $data) {
-            // 1. Cek Kuota Brand
-            $quota = UsageQuota::where('company_id', $companyId)->first();
-            // Default free tier max brands = 2, starter = 5
-            $maxBrands = 5; 
-            if ($quota && $quota->used_brands >= $maxBrands) {
+            // 1. Cek Kuota Brand berdasarkan paket langganan aktif
+            if (!$this->quotaService->canCreateBrand($companyId)) {
+                $plan = $this->quotaService->getActivePlan($companyId);
+                $usage = $this->quotaService->getUsage($companyId);
                 throw ValidationException::withMessages([
-                    'brand' => ["Batas kuota pembuatan brand telah tercapai ({$quota->used_brands}/{$maxBrands}). Silakan upgrade paket Anda."],
+                    'brand' => ["Batas kuota pembuatan brand telah tercapai ({$usage->used_brands}/{$plan->max_brands}). Silakan upgrade paket Anda."],
                 ]);
             }
 
@@ -63,10 +67,17 @@ class BrandService
                 ]);
             }
 
-            // 4. Update pemakaian kuota
-            if ($quota) {
-                $quota->increment('used_brands');
-            }
+            // 4. Update pemakaian kuota + trigger threshold alert jika >= 80%
+            $this->quotaService->incrementBrands($companyId);
+
+            \App\Modules\Company\Services\CompanyService::recordAudit(
+                companyId: $companyId,
+                actorUserId: auth()->id(),
+                action: 'brand.created',
+                targetEntity: 'brand',
+                targetId: $brand->id,
+                newValues: ['name' => $brand->name, 'slug' => $brand->slug]
+            );
 
             return $brand->load('guidelines');
         });
@@ -79,7 +90,24 @@ class BrandService
     {
         return DB::transaction(function () use ($brandId, $data) {
             $brand = Brand::findOrFail($brandId);
-            $brand->update($data);
+            $brandData = collect($data)->except(['guidelines', 'company_id', 'slug'])->toArray();
+
+            if (!empty($brandData['name']) && $brandData['name'] !== $brand->name) {
+                $baseSlug = Str::slug($brandData['name']);
+                $slug = $baseSlug;
+                $counter = 1;
+                while (
+                    Brand::where('company_id', $brand->company_id)
+                        ->where('slug', $slug)
+                        ->where('id', '!=', $brand->id)
+                        ->exists()
+                ) {
+                    $slug = $baseSlug . '-' . $counter++;
+                }
+                $brandData['slug'] = $slug;
+            }
+
+            $brand->update($brandData);
 
             if (isset($data['guidelines'])) {
                 BrandGuideline::updateOrCreate(
@@ -89,6 +117,7 @@ class BrandService
                         'target_audience' => $data['guidelines']['target_audience'] ?? null,
                         'writing_rules' => $data['guidelines']['writing_rules'] ?? null,
                         'prohibited_words' => $data['guidelines']['prohibited_words'] ?? [],
+                        'updated_at' => now(),
                     ]
                 );
             }
@@ -104,12 +133,21 @@ class BrandService
     {
         DB::transaction(function () use ($brandId, $companyId) {
             $brand = Brand::where('company_id', $companyId)->findOrFail($brandId);
+            $cascadedAccounts = \App\Modules\Social\Models\SocialAccount::where('brand_id', $brand->id)->count();
             $brand->delete();
 
-            $quota = UsageQuota::where('company_id', $companyId)->first();
-            if ($quota && $quota->used_brands > 0) {
-                $quota->decrement('used_brands');
+            $this->quotaService->decrementBrands($companyId);
+            for ($i = 0; $i < $cascadedAccounts; $i++) {
+                $this->quotaService->decrementSocialAccounts($companyId);
             }
+            \App\Modules\Company\Services\CompanyService::recordAudit(
+                companyId: $companyId,
+                actorUserId: auth()->id(),
+                action: 'brand.deleted',
+                targetEntity: 'brand',
+                targetId: $brandId,
+                oldValues: ['name' => $brand->name]
+            );
         });
     }
 }

@@ -55,6 +55,7 @@ class ContentPost extends Model
     public function mediaAssets(): BelongsToMany
     {
         return $this->belongsToMany(MediaAsset::class, 'content_post_media', 'post_id', 'media_asset_id')
+            ->using(ContentPostMedia::class)
             ->withPivot('display_order')
             ->orderByPivot('display_order', 'asc');
     }
