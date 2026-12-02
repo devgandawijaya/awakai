@@ -82,6 +82,7 @@ class CompanyService
                 'monthly_post_limit' => $plan->monthly_post_limit,
                 'ai_credit_balance' => $aiStatus['credit_balance'],
                 'monthly_ai_credits' => $aiStatus['monthly_allowance'],
+                'has_connected_ai' => $aiStatus['has_connected_ai'],
                 'ai_mode' => $aiStatus['mode'],
                 'active_ai_provider' => $aiStatus['active_provider'],
                 'ai_total_estimated_cost_usd' => $aiStatus['total_estimated_cost_usd'],

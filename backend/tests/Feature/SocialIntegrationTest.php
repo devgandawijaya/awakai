@@ -264,14 +264,14 @@ class SocialIntegrationTest extends TestCase
         );
 
         Http::fake([
-            'https://www.googleapis.com/upload/youtube/v3/videos*' => Http::response([], 200, [
-                'Location' => 'https://www.googleapis.com/upload/youtube/v3/videos?upload_id=yt_sess_123',
-            ]),
-            'https://awakai.test/storage/video.mp4' => Http::response('MOCK_VIDEO_DATA', 200),
             'https://www.googleapis.com/upload/youtube/v3/videos?upload_id=yt_sess_123' => Http::response([
                 'id' => 'yt_video_abc987',
                 'snippet' => ['title' => 'Quick AwakAi Demo #Shorts'],
             ], 200),
+            'https://www.googleapis.com/upload/youtube/v3/videos*' => Http::response([], 200, [
+                'Location' => 'https://www.googleapis.com/upload/youtube/v3/videos?upload_id=yt_sess_123',
+            ]),
+            'https://awakai.test/storage/video.mp4' => Http::response('MOCK_VIDEO_DATA', 200),
         ]);
 
         $result = $adapter->publish($account, $payload);

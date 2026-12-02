@@ -23,6 +23,7 @@ class StoreAiProviderRequest extends FormRequest
             'fallback_provider_id' => ['nullable', 'uuid', 'exists:company_ai_providers,id'],
             'settings' => ['nullable', 'array'],
             'settings.timeout_seconds' => ['nullable', 'integer', 'min:5', 'max:120'],
+            'settings.credit_quota' => ['nullable', 'integer', 'min:0', 'max:100000000'],
         ];
     }
 }

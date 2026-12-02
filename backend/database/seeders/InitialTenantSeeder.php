@@ -61,12 +61,12 @@ class InitialTenantSeeder extends Seeder
             ]
         );
 
-        $freePlanCredits = (int) (Plan::where('code', 'free')->value('monthly_ai_credits') ?? 5000);
+        // Kredit AI awal bernilai 0 sampai perusahaan menghubungkan AI Provider-nya sendiri
         DB::table('ai_credits')->updateOrInsert(
             ['company_id' => $adminWorkspace->id],
             [
                 'id' => (string) Str::uuid(),
-                'credit_balance' => $freePlanCredits,
+                'credit_balance' => 0,
                 'total_used_credits' => 0,
                 'updated_at' => now(),
             ]

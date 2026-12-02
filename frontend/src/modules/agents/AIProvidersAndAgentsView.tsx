@@ -27,6 +27,10 @@ interface CompanyAiProvider {
   connection_status: 'untested' | 'connected' | 'failed';
   last_tested_at: string | null;
   last_error_message: string | null;
+  settings?: {
+    timeout_seconds?: number;
+    credit_quota?: number | null;
+  } | null;
 }
 
 interface AiAgent {
@@ -79,6 +83,7 @@ export const AIProvidersAndAgentsView: React.FC = () => {
   const [pModel, setPModel] = useState('gpt-4o-mini');
   const [pDefault, setPDefault] = useState(false);
   const [pFallbackId, setPFallbackId] = useState('');
+  const [pCreditQuota, setPCreditQuota] = useState('');
   const [savingProvider, setSavingProvider] = useState(false);
   const [testingId, setTestingId] = useState<string | null>(null);
 
@@ -142,6 +147,7 @@ export const AIProvidersAndAgentsView: React.FC = () => {
     setPModel('gpt-4o-mini');
     setPDefault(providers.length === 0);
     setPFallbackId('');
+    setPCreditQuota('');
     setProviderModalOpen(true);
   };
 
@@ -153,6 +159,9 @@ export const AIProvidersAndAgentsView: React.FC = () => {
     setPModel(p.default_model_code || PROVIDER_MODELS[p.provider_name][0]);
     setPDefault(p.is_default);
     setPFallbackId(p.fallback_provider_id || '');
+    setPCreditQuota(
+      typeof p.settings?.credit_quota === 'number' ? String(p.settings.credit_quota) : ''
+    );
     setProviderModalOpen(true);
   };
 
@@ -160,12 +169,17 @@ export const AIProvidersAndAgentsView: React.FC = () => {
     e.preventDefault();
     setSavingProvider(true);
     try {
+      const parsedQuota = pCreditQuota.trim() !== '' ? Number(pCreditQuota) : null;
       const payload: Record<string, any> = {
         provider_name: pName,
         label: pLabel.trim(),
         default_model_code: pModel,
         is_default: pDefault,
         fallback_provider_id: pFallbackId || null,
+        settings: {
+          timeout_seconds: editingProvider?.settings?.timeout_seconds ?? 30,
+          ...(parsedQuota !== null && !Number.isNaN(parsedQuota) ? { credit_quota: parsedQuota } : {}),
+        },
       };
       if (pApiKey.trim()) payload.api_key = pApiKey.trim();
 
@@ -177,6 +191,7 @@ export const AIProvidersAndAgentsView: React.FC = () => {
         notify.success('Provider BYOK baru berhasil didaftarkan.');
       }
       setProviderModalOpen(false);
+      window.dispatchEvent(new Event('ai:provider-updated'));
       await loadAll();
     } catch (err: any) {
       notify.error(err.response?.data?.message || 'Gagal menyimpan AI provider.');
@@ -204,6 +219,7 @@ export const AIProvidersAndAgentsView: React.FC = () => {
     try {
       await api.post(`/ai/providers/${id}/set-default`);
       notify.success('Default AI provider diperbarui.');
+      window.dispatchEvent(new Event('ai:provider-updated'));
       await loadAll();
     } catch (err: any) {
       notify.error(err.response?.data?.message || 'Gagal mengatur provider default.');
@@ -290,6 +306,7 @@ export const AIProvidersAndAgentsView: React.FC = () => {
       });
       setRunOutput(res.data.data);
       notify.success('AI Agent berhasil dieksekusi.');
+      window.dispatchEvent(new Event('ai:provider-updated'));
       await loadAll();
     } catch (err: any) {
       notify.error(err.response?.data?.message || 'Eksekusi AI Agent gagal.');
@@ -304,6 +321,7 @@ export const AIProvidersAndAgentsView: React.FC = () => {
       if (confirmDelete.type === 'provider') {
         await api.delete(`/ai/providers/${confirmDelete.id}`);
         notify.success('Provider AI dihapus.');
+        window.dispatchEvent(new Event('ai:provider-updated'));
       } else {
         await api.delete(`/ai/agents/${confirmDelete.id}`);
         notify.success('AI Agent dihapus.');
@@ -665,6 +683,19 @@ export const AIProvidersAndAgentsView: React.FC = () => {
                   ))}
               </select>
             </div>
+          </div>
+          <div>
+            <label className="block text-xs font-bold text-slate-700 mb-1">
+              Kuota Kredit AI Perusahaan (Opsional)
+            </label>
+            <input
+              type="number"
+              min={0}
+              value={pCreditQuota}
+              onChange={(e) => setPCreditQuota(e.target.value)}
+              placeholder="Kosongkan untuk pakai batas default paket, atau isi kuota dari AI Anda"
+              className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"
+            />
           </div>
           <label className="flex items-center gap-2 text-xs font-semibold text-slate-700">
             <input type="checkbox" checked={pDefault} onChange={(e) => setPDefault(e.target.checked)} className="rounded text-brand-600" />

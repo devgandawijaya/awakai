@@ -9,6 +9,7 @@ use App\Modules\RBAC\Models\Role;
 use App\Modules\Support\Models\SupportTicket;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
 use Tests\TestCase;
 
 class SuperAdminCmsAndTicketTest extends TestCase
@@ -27,7 +28,7 @@ class SuperAdminCmsAndTicketTest extends TestCase
 
         $this->seed();
 
-        $this->company = Company::where('slug', 'demo-brand-agency')->first() ?? Company::first();
+        $this->company = Company::where('slug', 'awakai-workspace')->first() ?? Company::first();
 
         // Siapkan akun Super Admin
         $this->superAdmin = User::where('email', 'superadmin@awakai.com')->first();
@@ -44,8 +45,8 @@ class SuperAdminCmsAndTicketTest extends TestCase
         }
         $this->superAdminToken = $this->superAdmin->createToken('superadmin_tok')->plainTextToken;
 
-        // Siapkan user biasa (bukan super admin)
-        $this->regularUser = User::where('email', 'creator@awakai.test')->first() ?? User::factory()->create();
+        // Siapkan user biasa (bukan super admin) dengan akses company workspace
+        $this->regularUser = User::where('email', 'admin@awakai.com')->firstOrFail();
         $this->regularToken = $this->regularUser->createToken('regular_tok')->plainTextToken;
     }
 
@@ -167,6 +168,7 @@ class SuperAdminCmsAndTicketTest extends TestCase
         $this->assertNotEmpty($createTicket->json('data.ticket_number'));
 
         // 2. Super Admin membalas tiket bantuan
+        app('auth')->forgetGuards();
         $replyTicket = $this->withHeaders([
             'Authorization' => "Bearer {$this->superAdminToken}",
         ])->postJson("/api/v1/admin/tickets/{$ticketId}/reply", [

@@ -8,8 +8,11 @@ use App\Modules\Auth\Models\User;
 use App\Modules\Brand\Models\Brand;
 use App\Modules\Content\Models\ContentPost;
 use App\Modules\Notification\Models\Notification;
+use App\Modules\RBAC\Models\Role;
 use Carbon\Carbon;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
 use Tests\TestCase;
 
 class ApprovalWorkflowTest extends TestCase
@@ -30,10 +33,21 @@ class ApprovalWorkflowTest extends TestCase
 
         $this->seed();
 
-        $this->company = Company::where('slug', 'demo-brand-agency')->first() ?? Company::first();
+        $this->company = Company::where('slug', 'awakai-workspace')->first() ?? Company::first();
 
-        $this->creator = User::where('email', 'creator@awakai.test')->first() ?? User::factory()->create();
-        $this->manager = User::where('email', 'owner@awakai.test')->first() ?? User::first();
+        $this->creator = User::factory()->create(['email' => 'creator@awakai.test']);
+        $this->creator->companies()->syncWithoutDetaching([
+            $this->company->id => ['id' => (string) Str::uuid(), 'status' => 'active', 'joined_at' => now()],
+        ]);
+        $creatorRole = Role::where('name', 'content_creator')->first();
+        if ($creatorRole) {
+            DB::table('user_roles')->updateOrInsert(
+                ['user_id' => $this->creator->id, 'role_id' => $creatorRole->id, 'company_id' => $this->company->id],
+                ['id' => (string) Str::uuid()]
+            );
+        }
+
+        $this->manager = User::where('email', 'admin@awakai.com')->firstOrFail();
 
         $this->creatorToken = $this->creator->createToken('creator_tok')->plainTextToken;
         $this->managerToken = $this->manager->createToken('manager_tok')->plainTextToken;
@@ -46,9 +60,9 @@ class ApprovalWorkflowTest extends TestCase
         $this->post = ContentPost::create([
             'company_id' => $this->company->id,
             'brand_id' => $this->brand->id,
-            'created_by' => $this->creator->id,
+            'author_user_id' => $this->creator->id,
             'title' => 'Konten Peluncuran Produk',
-            'caption' => 'Draf pertama postingan peluncuran produk baru.',
+            'master_caption' => 'Draf pertama postingan peluncuran produk baru.',
             'status' => 'draft',
             'scheduled_at' => Carbon::now()->addDays(2),
         ]);
@@ -94,6 +108,7 @@ class ApprovalWorkflowTest extends TestCase
         ])->postJson("/api/v1/content/posts/{$this->post->id}/submit-approval");
 
         // Manager reviews and approves
+        app('auth')->forgetGuards();
         $response = $this->withHeaders([
             'Authorization' => "Bearer {$this->managerToken}",
             'X-Company-ID' => $this->company->id,
@@ -126,6 +141,7 @@ class ApprovalWorkflowTest extends TestCase
             'X-Company-ID' => $this->company->id,
         ])->postJson("/api/v1/content/posts/{$this->post->id}/submit-approval");
 
+        app('auth')->forgetGuards();
         $response = $this->withHeaders([
             'Authorization' => "Bearer {$this->managerToken}",
             'X-Company-ID' => $this->company->id,

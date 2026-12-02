@@ -124,6 +124,23 @@ export const App: React.FC = () => {
     return () => window.removeEventListener('auth:unauthorized', handleUnauthorized);
   }, []);
 
+  // Refresh quota & AI status immediately when company AI provider is connected/updated
+  useEffect(() => {
+    const refreshCompanyQuota = () => {
+      if (!isAuthenticated) return;
+      api.get('/company/profile')
+        .then((res) => {
+          if (res.data?.success && res.data.data?.quotas) {
+            setQuota(res.data.data.quotas);
+          }
+        })
+        .catch(() => {});
+    };
+
+    window.addEventListener('ai:provider-updated', refreshCompanyQuota);
+    return () => window.removeEventListener('ai:provider-updated', refreshCompanyQuota);
+  }, [isAuthenticated]);
+
   // Fetch user profile & restore active workspace/quota on startup or reload
   useEffect(() => {
     if (!isAuthenticated) return;
@@ -153,14 +170,17 @@ export const App: React.FC = () => {
           null;
 
         if (targetCompany) {
-          const switchRes = await api.post('/auth/switch-workspace', { company_id: targetCompany.id });
-          if (!cancelled && switchRes.data.success && switchRes.data.data?.active_company) {
+          const [switchRes, profileRes] = await Promise.all([
+            api.post('/auth/switch-workspace', { company_id: targetCompany.id }).catch(() => null),
+            api.get('/company/profile').catch(() => null),
+          ]);
+
+          if (!cancelled && switchRes?.data?.success && switchRes.data.data?.active_company) {
             setActiveCompany(switchRes.data.data.active_company);
           } else if (!cancelled && !activeCompany) {
             setActiveCompany(targetCompany);
           }
 
-          const profileRes = await api.get('/company/profile').catch(() => null);
           if (!cancelled && profileRes?.data?.success && profileRes.data.data?.quotas) {
             setQuota(profileRes.data.data.quotas);
           }

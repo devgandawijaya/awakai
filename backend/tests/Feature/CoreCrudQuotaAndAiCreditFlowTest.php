@@ -42,8 +42,9 @@ class CoreCrudQuotaAndAiCreditFlowTest extends TestCase
             ->assertJsonPath('data.quotas.used_brands', 0)
             ->assertJsonPath('data.quotas.used_social_accounts', 0)
             ->assertJsonPath('data.quotas.used_monthly_posts', 0)
-            ->assertJsonPath('data.quotas.ai_credit_balance', 5000)
-            ->assertJsonPath('data.quotas.ai_mode', 'platform');
+            ->assertJsonPath('data.quotas.has_connected_ai', false)
+            ->assertJsonPath('data.quotas.ai_credit_balance', 0)
+            ->assertJsonPath('data.quotas.ai_mode', 'unconnected');
     }
 
     public function test_brand_crud_and_search_succeeds_without_false_quota_error(): void
@@ -130,6 +131,7 @@ class CoreCrudQuotaAndAiCreditFlowTest extends TestCase
             'X-Company-ID' => $this->company->id,
         ])->getJson('/api/v1/ai/credits');
         $creditsRes->assertStatus(200)
+            ->assertJsonPath('data.has_connected_ai', true)
             ->assertJsonPath('data.mode', 'byok')
             ->assertJsonPath('data.active_provider.provider_name', 'openai')
             ->assertJsonPath('data.active_provider.default_model_code', 'gpt-4o-mini');

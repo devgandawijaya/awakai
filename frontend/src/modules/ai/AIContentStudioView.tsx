@@ -48,7 +48,7 @@ export const AIContentStudioView: React.FC<AIContentStudioViewProps> = ({ onSend
   const [models, setModels] = useState<AIModel[]>([]);
   const [selectedModel, setSelectedModel] = useState<string>('');
   const [creditBalance, setCreditBalance] = useState<number>(0);
-  const [aiMode, setAiMode] = useState<'byok' | 'platform'>('platform');
+  const [hasConnectedAi, setHasConnectedAi] = useState<boolean>(false);
   const [activeAiProvider, setActiveAiProvider] = useState<{ provider_name: string; label: string; default_model_code?: string } | null>(null);
   const [totalEstimatedCostUsd, setTotalEstimatedCostUsd] = useState<number>(0);
   const [isGenerating, setIsGenerating] = useState<boolean>(false);
@@ -126,7 +126,7 @@ export const AIContentStudioView: React.FC<AIContentStudioViewProps> = ({ onSend
       if (creditRes.data.success) {
         const c = creditRes.data.data;
         setCreditBalance(c.credit_balance ?? 0);
-        setAiMode(c.mode === 'byok' ? 'byok' : 'platform');
+        setHasConnectedAi(Boolean(c.has_connected_ai));
         setActiveAiProvider(c.active_provider || null);
         setTotalEstimatedCostUsd(Number(c.total_estimated_cost_usd ?? 0));
       }
@@ -195,7 +195,8 @@ export const AIContentStudioView: React.FC<AIContentStudioViewProps> = ({ onSend
     api.get('/ai/credits').then((res) => {
       if (res.data?.success) {
         const c = res.data.data;
-        setAiMode(c.mode === 'byok' ? 'byok' : 'platform');
+        setCreditBalance(c.credit_balance ?? 0);
+        setHasConnectedAi(Boolean(c.has_connected_ai));
         setActiveAiProvider(c.active_provider || null);
         setTotalEstimatedCostUsd(Number(c.total_estimated_cost_usd ?? 0));
       }
@@ -475,18 +476,18 @@ export const AIContentStudioView: React.FC<AIContentStudioViewProps> = ({ onSend
           <div className="flex items-center gap-2 px-3.5 py-2 rounded-xl bg-green-50 border border-green-200 text-green-900">
             <Coins className="w-4 h-4 text-green-600" />
             <div className="text-xs">
-              {aiMode === 'byok' && activeAiProvider ? (
+              {hasConnectedAi && activeAiProvider ? (
                 <>
                   <span className="text-green-700 block text-[10px] font-bold uppercase">
-                    AI Perusahaan (BYOK):
+                    Kredit AI ({activeAiProvider.label || activeAiProvider.provider_name}):
                   </span>
                   <span className="font-extrabold text-sm">
-                    {activeAiProvider.label || activeAiProvider.provider_name} • ${totalEstimatedCostUsd.toFixed(4)}
+                    {creditBalance.toLocaleString('id-ID')} • ${totalEstimatedCostUsd.toFixed(4)}
                   </span>
                 </>
               ) : (
                 <>
-                  <span className="text-green-700 block text-[10px] font-bold uppercase">Kredit AI Platform:</span>
+                  <span className="text-amber-700 block text-[10px] font-bold uppercase">Kredit AI (Belum Terkoneksi):</span>
                   <span className="font-extrabold text-sm">{creditBalance.toLocaleString('id-ID')}</span>
                 </>
               )}

@@ -112,9 +112,13 @@ class YouTubeAdapter implements SocialPublisherInterface
             }
 
             $videoId = $uploadRes->json('id');
+            if (empty($videoId)) {
+                return PublishResultDTO::failure('YouTube API did not return a video ID.', $uploadRes->status(), $uploadRes->json());
+            }
+
             $watchUrl = "https://www.youtube.com/watch?v={$videoId}";
 
-            return PublishResultDTO::successful($videoId, $watchUrl, $uploadRes->json());
+            return PublishResultDTO::successful((string) $videoId, $watchUrl, $uploadRes->json());
         } catch (\Exception $e) {
             Log::error('YouTube publishing exception: ' . $e->getMessage());
             return PublishResultDTO::failure($e->getMessage(), 500);

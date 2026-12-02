@@ -208,7 +208,7 @@ class BrandMediaContentTest extends TestCase
         ])->postJson("/api/v1/content/posts/{$postId}/submit-approval");
 
         $subResponse->assertStatus(200)
-            ->assertJson(['data' => ['status' => 'pending_approval']]);
+            ->assertJson(['data' => ['post' => ['status' => 'pending_approval']]]);
 
         // 3. Setujui Konten (Approve Post)
         $appResponse = $this->withHeaders([
@@ -217,7 +217,7 @@ class BrandMediaContentTest extends TestCase
         ])->postJson("/api/v1/content/posts/{$postId}/approve");
 
         $appResponse->assertStatus(200)
-            ->assertJson(['data' => ['status' => 'approved']]);
+            ->assertJson(['data' => ['status' => 'scheduled']]);
     }
 
     /**

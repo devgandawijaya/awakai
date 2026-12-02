@@ -89,7 +89,8 @@ class SubscriptionService
                 ],
                 'ai_credits' => [
                     'balance' => $aiBalance,
-                    'monthly_allowance' => $plan->monthly_ai_credits,
+                    'monthly_allowance' => $aiStatus['monthly_allowance'],
+                    'has_connected_ai' => $aiStatus['has_connected_ai'],
                     'mode' => $aiStatus['mode'],
                     'active_provider' => $aiStatus['active_provider'],
                     'total_estimated_cost_usd' => $aiStatus['total_estimated_cost_usd'],

@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use App\Modules\AI\Models\CompanyAiProvider;
 use App\Modules\Analytics\Services\MetricsSyncService;
 use App\Modules\Auth\Models\User;
 use App\Modules\Brand\Models\Brand;
@@ -31,9 +32,21 @@ class StrategyAndHonestAnalyticsTest extends TestCase
         parent::setUp();
         $this->seed();
 
-        $this->company = Company::where('slug', 'demo-brand-agency')->first() ?? Company::first();
-        $this->user = User::where('email', 'owner@awakai.test')->first() ?? User::first();
+        $this->company = Company::where('slug', 'awakai-workspace')->first() ?? Company::first();
+        $this->user = User::where('email', 'admin@awakai.com')->first() ?? User::first();
         $this->token = $this->user->createToken('test_token')->plainTextToken;
+
+        $provider = new CompanyAiProvider([
+            'company_id' => $this->company->id,
+            'provider_name' => 'gemini',
+            'label' => 'Strategy Gemini Provider',
+            'default_model_code' => 'gemini-2.0-flash',
+            'is_active' => true,
+            'is_default' => true,
+            'connection_status' => 'connected',
+        ]);
+        $provider->setApiKey('test-gemini-strategy-key');
+        $provider->save();
         $this->brand = Brand::firstOrCreate(
             ['company_id' => $this->company->id, 'slug' => 'demo-brand'],
             ['name' => 'Demo Brand Tech', 'is_active' => true]

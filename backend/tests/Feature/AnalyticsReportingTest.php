@@ -36,14 +36,14 @@ class AnalyticsReportingTest extends TestCase
 
         $this->seed();
 
-        $this->companyA = Company::where('slug', 'demo-brand-agency')->first() ?? Company::first();
+        $this->companyA = Company::where('slug', 'awakai-workspace')->first() ?? Company::first();
         $this->companyB = Company::create([
             'name' => 'Company Rival Ltd',
             'slug' => 'company-rival',
             'status' => 'active',
         ]);
 
-        $this->user = User::where('email', 'owner@awakai.test')->first() ?? User::first();
+        $this->user = User::where('email', 'admin@awakai.com')->first() ?? User::first();
         $this->token = $this->user->createToken('test_token')->plainTextToken;
 
         $this->brandA = Brand::firstOrCreate(
@@ -52,7 +52,7 @@ class AnalyticsReportingTest extends TestCase
         );
 
         $platform = SocialPlatform::firstOrCreate(
-            ['platform_code' => 'instagram'],
+            ['code' => 'instagram'],
             ['name' => 'Instagram', 'is_active' => true]
         );
 
@@ -71,9 +71,9 @@ class AnalyticsReportingTest extends TestCase
         $this->postA = ContentPost::create([
             'company_id' => $this->companyA->id,
             'brand_id' => $this->brandA->id,
-            'created_by' => $this->user->id,
+            'author_user_id' => $this->user->id,
             'title' => 'Top Performing Product Launch Post',
-            'caption' => 'Peluncuran produk unggulan terbaru!',
+            'master_caption' => 'Peluncuran produk unggulan terbaru!',
             'status' => 'published',
             'published_at' => Carbon::now()->subDays(2),
         ]);
@@ -147,10 +147,19 @@ class AnalyticsReportingTest extends TestCase
     public function test_tenant_isolation_prevents_cross_company_metric_leak(): void
     {
         // Masukkan metrik untuk Company B
+        $brandB = Brand::create([
+            'company_id' => $this->companyB->id,
+            'name' => 'Rival Brand B',
+            'slug' => 'rival-brand-b',
+            'is_active' => true,
+        ]);
+
         $postB = ContentPost::create([
             'company_id' => $this->companyB->id,
+            'brand_id' => $brandB->id,
+            'author_user_id' => $this->user->id,
             'title' => 'Rival Company Post',
-            'caption' => 'Confidential post content',
+            'master_caption' => 'Confidential post content',
             'status' => 'published',
         ]);
 

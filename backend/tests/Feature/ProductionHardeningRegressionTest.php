@@ -14,6 +14,7 @@ use App\Modules\Support\Models\SupportTicket;
 use Carbon\Carbon;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
 use Tests\TestCase;
 
 class ProductionHardeningRegressionTest extends TestCase
@@ -36,7 +37,7 @@ class ProductionHardeningRegressionTest extends TestCase
         $this->seed();
 
         // 1. Setup Company A & B
-        $this->companyA = Company::where('slug', 'demo-brand-agency')->first() ?? Company::first();
+        $this->companyA = Company::where('slug', 'awakai-workspace')->first() ?? Company::first();
         $this->companyB = Company::create([
             'name' => 'Competitor Enterprise',
             'slug' => 'competitor-enterprise',
@@ -44,8 +45,19 @@ class ProductionHardeningRegressionTest extends TestCase
         ]);
 
         // 2. Setup Users
-        $this->ownerA = User::where('email', 'owner@awakai.test')->first() ?? User::first();
-        $this->creatorA = User::where('email', 'creator@awakai.test')->first() ?? User::factory()->create();
+        $this->ownerA = User::where('email', 'admin@awakai.com')->firstOrFail();
+        $this->creatorA = User::factory()->create(['email' => 'creator_a@awakai.test']);
+        $this->creatorA->companies()->syncWithoutDetaching([
+            $this->companyA->id => ['id' => (string) Str::uuid(), 'status' => 'active', 'joined_at' => now()],
+        ]);
+        $creatorRole = Role::where('name', 'content_creator')->first();
+        if ($creatorRole) {
+            DB::table('user_roles')->updateOrInsert(
+                ['user_id' => $this->creatorA->id, 'role_id' => $creatorRole->id, 'company_id' => $this->companyA->id],
+                ['id' => (string) Str::uuid()]
+            );
+        }
+
         $this->ownerB = User::factory()->create([
             'email' => 'ceo@competitor.test',
             'name' => 'Competitor CEO',
@@ -56,14 +68,15 @@ class ProductionHardeningRegressionTest extends TestCase
         $this->ownerBToken = $this->ownerB->createToken('owner_b_token')->plainTextToken;
 
         // Assign Role Company Owner for Company B
+        $this->ownerB->companies()->syncWithoutDetaching([
+            $this->companyB->id => ['id' => (string) Str::uuid(), 'status' => 'active', 'joined_at' => now()],
+        ]);
         $ownerRole = Role::where('name', 'company_owner')->first();
         if ($ownerRole) {
-            CompanyUser::create([
-                'company_id' => $this->companyB->id,
-                'user_id' => $this->ownerB->id,
-                'role_id' => $ownerRole->id,
-                'status' => 'active',
-            ]);
+            DB::table('user_roles')->updateOrInsert(
+                ['user_id' => $this->ownerB->id, 'role_id' => $ownerRole->id, 'company_id' => $this->companyB->id],
+                ['id' => (string) Str::uuid()]
+            );
         }
     }
 
@@ -127,8 +140,9 @@ class ProductionHardeningRegressionTest extends TestCase
         $postB = ContentPost::create([
             'company_id' => $this->companyB->id,
             'brand_id' => $brandB->id,
+            'author_user_id' => $this->ownerB->id,
             'title' => 'Strategi Rahasia Company B',
-            'caption' => 'Confidential corporate strategy',
+            'master_caption' => 'Confidential corporate strategy',
             'status' => 'draft',
         ]);
 

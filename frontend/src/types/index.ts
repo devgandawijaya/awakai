@@ -30,13 +30,15 @@ export interface QuotaStats {
   monthly_post_limit?: number;
   ai_credit_balance: number;
   monthly_ai_credits?: number;
-  ai_mode?: 'byok' | 'platform';
+  has_connected_ai?: boolean;
+  ai_mode?: 'byok' | 'platform' | 'unconnected';
   active_ai_provider?: {
     id?: string | null;
     provider_name: string;
     label: string;
     default_model_code?: string;
     connection_status?: string;
+    credit_quota?: number | null;
   } | null;
   ai_total_estimated_cost_usd?: number;
   plan_name?: string;

@@ -26,6 +26,7 @@ export const DashboardOverviewView: React.FC<DashboardOverviewViewProps> = ({
   const [profileData, setProfileData] = useState<any>(null);
 
   useEffect(() => {
+    if (workspaceQuota) return;
     const fetchCompanyData = async () => {
       try {
         const res = await api.get('/company/profile');
@@ -39,7 +40,7 @@ export const DashboardOverviewView: React.FC<DashboardOverviewViewProps> = ({
     };
 
     fetchCompanyData();
-  }, [activeCompany?.id]);
+  }, [activeCompany?.id, workspaceQuota]);
 
   const quotas = profileData?.quotas || workspaceQuota;
 
@@ -137,22 +138,29 @@ export const DashboardOverviewView: React.FC<DashboardOverviewViewProps> = ({
         <div className="bg-white p-5 rounded-2xl border border-slate-200/80 shadow-sm flex flex-col justify-between">
           <div className="flex items-center justify-between">
             <span className="text-xs font-bold text-slate-500 uppercase tracking-wider">
-              {quotas?.ai_mode === 'byok' ? 'AI Perusahaan (BYOK)' : 'Kredit AI'}
+              {quotas?.has_connected_ai ? 'Kredit AI Perusahaan' : 'Kredit AI'}
             </span>
             <div className="w-8 h-8 rounded-lg bg-amber-50 text-amber-600 flex items-center justify-center">
               <Coins className="w-4 h-4" />
             </div>
           </div>
           <div className="mt-4">
-            {quotas?.ai_mode === 'byok' && quotas?.active_ai_provider ? (
+            {quotas && !quotas.has_connected_ai && (quotas.ai_credit_balance ?? 0) === 0 ? (
               <>
-                <div className="text-xl font-black text-navy-900 truncate">
-                  {quotas.active_ai_provider.label || quotas.active_ai_provider.provider_name}
+                <div className="text-2xl font-black text-slate-900">0</div>
+                <div className="text-xs text-amber-700 font-semibold mt-1">
+                  Belum terkoneksi AI perusahaan
                 </div>
-                <div className="flex items-center space-x-1.5 text-xs text-brand-600 font-semibold mt-1">
-                  <Sparkles className="w-3.5 h-3.5 text-brand-600" />
-                  <span>
-                    BYOK Aktif • Est. ${Number(quotas.ai_total_estimated_cost_usd ?? 0).toFixed(4)}
+              </>
+            ) : quotas?.has_connected_ai && quotas?.active_ai_provider ? (
+              <>
+                <div className="text-2xl font-black text-navy-900">
+                  {(quotas.ai_credit_balance ?? 0).toLocaleString('id-ID')}
+                </div>
+                <div className="flex items-center space-x-1.5 text-xs text-brand-600 font-semibold mt-1 truncate">
+                  <Sparkles className="w-3.5 h-3.5 text-brand-600 shrink-0" />
+                  <span className="truncate">
+                    {quotas.active_ai_provider.label} • Est. ${Number(quotas.ai_total_estimated_cost_usd ?? 0).toFixed(4)}
                   </span>
                 </div>
               </>
@@ -169,10 +177,10 @@ export const DashboardOverviewView: React.FC<DashboardOverviewViewProps> = ({
             )}
           </div>
           <button
-            onClick={() => onNavigateTab(quotas?.ai_mode === 'byok' ? 'agents' : 'ai')}
+            onClick={() => onNavigateTab(!quotas?.has_connected_ai ? 'agents' : 'ai')}
             className="mt-4 pt-3 border-t border-slate-100 text-xs font-bold text-brand-600 hover:text-brand-700 flex items-center justify-between"
           >
-            <span>{quotas?.ai_mode === 'byok' ? 'Kelola AI Perusahaan' : 'Buka AI Studio'}</span>
+            <span>{!quotas?.has_connected_ai ? 'Hubungkan AI Perusahaan' : 'Buka AI Studio'}</span>
             <ArrowUpRight className="w-3.5 h-3.5" />
           </button>
         </div>

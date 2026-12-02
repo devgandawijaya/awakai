@@ -75,10 +75,10 @@ class PublishingEngineTest extends TestCase
         $this->post = ContentPost::create([
             'company_id' => $this->company->id,
             'brand_id' => $this->brand->id,
-            'created_by' => $this->user->id,
+            'author_user_id' => $this->user->id,
             'title' => 'Product Launch Announcement',
-            'caption' => 'Exciting news! Our new AI feature is live.',
-            'hashtags' => ['#AI', '#Launch'],
+            'master_caption' => 'Exciting news! Our new AI feature is live.',
+            'master_hashtags' => ['#AI', '#Launch'],
             'status' => 'approved',
             'scheduled_at' => Carbon::now()->subMinutes(5), // Ready to publish
         ]);

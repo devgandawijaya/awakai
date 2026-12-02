@@ -217,28 +217,61 @@ export const DashboardLayout: React.FC<DashboardLayoutProps> = ({
         {/* AI Credit / Active Company Provider Widget */}
         <div className="p-4 mx-3 mb-3 bg-brand-50/90 rounded-xl border border-brand-200">
           {(() => {
-            const isByok = quota?.ai_mode === 'byok' && Boolean(quota?.active_ai_provider);
+            const hasConnectedAi = Boolean(quota?.has_connected_ai);
             const balance = quota?.ai_credit_balance ?? 0;
             const allowance = quota?.monthly_ai_credits || Math.max(balance, 1);
-            const pct = Math.max(0, Math.min(100, Math.round((balance / allowance) * 100)));
+            const pct = allowance > 0 ? Math.max(0, Math.min(100, Math.round((balance / allowance) * 100))) : 0;
 
-            if (isByok && quota?.active_ai_provider) {
+            if (quota && !hasConnectedAi && balance === 0) {
+              return (
+                <>
+                  <div className="flex items-center justify-between text-xs text-slate-700 font-semibold mb-1.5">
+                    <span className="flex items-center space-x-1">
+                      <Coins className="w-3.5 h-3.5 text-slate-500" />
+                      <span>Kredit AI</span>
+                    </span>
+                    <span className="text-slate-900 font-bold">0</span>
+                  </div>
+                  <p className="text-[10px] text-slate-500 leading-relaxed mb-2">
+                    Belum terkoneksi dengan AI perusahaan.
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onSelectTab('agents');
+                      setIsSidebarOpen(false);
+                    }}
+                    className="w-full py-1.5 px-2.5 rounded-lg bg-brand-600 text-white text-[10px] font-bold hover:bg-brand-700 transition-colors"
+                  >
+                    Hubungkan AI Perusahaan →
+                  </button>
+                </>
+              );
+            }
+
+            if (hasConnectedAi && quota?.active_ai_provider) {
               return (
                 <>
                   <div className="flex items-center justify-between text-xs text-brand-800 font-semibold mb-1">
                     <span className="flex items-center space-x-1">
                       <Bot className="w-3.5 h-3.5 text-brand-600" />
-                      <span>AI Perusahaan</span>
+                      <span>Kredit AI</span>
                     </span>
-                    <span className="px-1.5 py-0.5 rounded bg-brand-600 text-white text-[10px] font-bold uppercase">
-                      BYOK
+                    <span className="text-slate-900 font-bold">
+                      {balance.toLocaleString('id-ID')}
                     </span>
                   </div>
-                  <div className="text-xs font-bold text-slate-900 truncate">
+                  <div className="w-full bg-white rounded-full h-1.5 overflow-hidden border border-brand-100 my-1.5">
+                    <div
+                      className="bg-gradient-to-r from-brand-600 to-emerald-400 h-1.5 rounded-full transition-all"
+                      style={{ width: `${pct}%` }}
+                    />
+                  </div>
+                  <div className="text-[10px] font-bold text-slate-800 truncate">
                     {quota.active_ai_provider.label || quota.active_ai_provider.provider_name}
                   </div>
-                  <span className="block text-[10px] text-brand-700 mt-1 font-medium truncate">
-                    Model: {quota.active_ai_provider.default_model_code || 'Sesuai pilihan'} • Kredit platform tidak terpotong
+                  <span className="block text-[10px] text-brand-700 mt-0.5 font-medium truncate">
+                    {quota.active_ai_provider.default_model_code || 'Model aktif'} • Aktif
                   </span>
                 </>
               );

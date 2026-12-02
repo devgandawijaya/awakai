@@ -17,6 +17,11 @@ class User extends Authenticatable
 {
     use HasApiTokens, HasFactory, Notifiable, HasUuidPrimaryKey;
 
+    protected static function newFactory()
+    {
+        return \Database\Factories\UserFactory::new();
+    }
+
     protected $table = 'users';
 
     protected $fillable = [

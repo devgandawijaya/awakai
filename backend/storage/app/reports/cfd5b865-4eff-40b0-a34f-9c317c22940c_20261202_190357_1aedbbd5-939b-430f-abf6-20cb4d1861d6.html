@@ -1,0 +1,123 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+    <meta charset="UTF-8">
+    <title>Laporan Kinerja Bulanan Resmi</title>
+    <style>
+        body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; color: #1e293b; line-height: 1.5; margin: 0; padding: 32px; background: #fff; }
+        .header { border-bottom: 2px solid #16a34a; padding-bottom: 16px; margin-bottom: 24px; display: flex; justify-content: space-between; align-items: flex-start; }
+        .title { font-size: 24px; font-weight: 800; color: #0f172a; margin: 0; }
+        .subtitle { font-size: 13px; color: #64748b; margin-top: 4px; }
+        .badge { background: #dcfce7; color: #15803d; padding: 4px 10px; border-radius: 9999px; font-size: 12px; font-weight: 600; display: inline-block; }
+        .kpi-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 16px; margin-bottom: 32px; }
+        .kpi-card { background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 8px; padding: 16px; text-align: left; }
+        .kpi-label { font-size: 12px; text-transform: uppercase; color: #64748b; font-weight: 600; }
+        .kpi-value { font-size: 26px; font-weight: 800; color: #0f172a; margin: 4px 0; }
+        .kpi-trend { font-size: 12px; font-weight: 600; }
+        .trend-up { color: #16a34a; }
+        .trend-down { color: #dc2626; }
+        table { width: 100%; border-collapse: collapse; margin-bottom: 32px; font-size: 13px; }
+        th { background: #f1f5f9; text-align: left; padding: 10px 12px; font-weight: 700; color: #475569; border-bottom: 1px solid #cbd5e1; }
+        td { padding: 10px 12px; border-bottom: 1px solid #e2e8f0; }
+        .text-right { text-align: right; }
+        .font-bold { font-weight: 700; }
+        .section-title { font-size: 16px; font-weight: 700; color: #0f172a; margin-bottom: 12px; }
+        .footer { border-top: 1px solid #e2e8f0; padding-top: 16px; font-size: 11px; color: #94a3b8; text-align: center; }
+        @media print { body { padding: 0; } .no-print { display: none; } }
+    </style>
+</head>
+<body>
+    <div class="header">
+        <div>
+            <h1 class="title">AwakAi Analytics & Performance Report</h1>
+            <div class="subtitle">Perusahaan: <strong>AwakAi Admin Workspace</strong> | Brand: <strong>Semua Brand</strong></div>
+            <div class="subtitle">Periode Laporan: <strong>03 November 2026 s/d 02 December 2026</strong></div>
+        </div>
+        <div style="text-align: right;">
+            <div class="badge">RESMI & TERVERIFIKASI</div>
+            <div class="subtitle" style="margin-top: 6px;">Dibuat: 02 Dec 2026, 19:03 WIB</div>
+        </div>
+    </div>
+
+    <div class="section-title">Ringkasan Eksekutif (KPI Overview)</div>
+    <div class="kpi-grid">
+        <div class="kpi-card">
+            <div class="kpi-label">Total Jangkauan (Reach)</div>
+            <div class="kpi-value">18.5K</div>
+            <div class="kpi-trend trend-up">Pertumbuhan 100% vs periode lalu</div>
+        </div>
+        <div class="kpi-card">
+            <div class="kpi-label">Total Impresi</div>
+            <div class="kpi-value">24K</div>
+            <div class="kpi-trend trend-up">Pertumbuhan 100% vs periode lalu</div>
+        </div>
+        <div class="kpi-card">
+            <div class="kpi-label">Rata-rata Engagement</div>
+            <div class="kpi-value">7.97%</div>
+            <div class="kpi-trend trend-up">Perubahan 100% vs periode lalu</div>
+        </div>
+        <div class="kpi-card">
+            <div class="kpi-label">Total Interaksi</div>
+            <div class="kpi-value">1.5K</div>
+            <div class="kpi-trend trend-up">Pertumbuhan 100% vs periode lalu</div>
+        </div>
+    </div>
+
+    <div class="section-title">Performa Berdasarkan Platform Media Sosial</div>
+    <table>
+        <thead>
+            <tr>
+                <th>Platform</th>
+                <th class="text-right">Post Terbit</th>
+                <th class="text-right">Jangkauan (Reach)</th>
+                <th class="text-right">Impresi</th>
+                <th class="text-right">Interaksi (Likes/Komen/Share)</th>
+                <th class="text-right">Engagement Rate</th>
+                <th class="text-right">Share of Voice</th>
+            </tr>
+        </thead>
+        <tbody>
+            <tr>
+                    <td><strong>Instagram</strong></td>
+                    <td class="text-right">1</td>
+                    <td class="text-right">18,500</td>
+                    <td class="text-right">24,000</td>
+                    <td class="text-right">1,475</td>
+                    <td class="text-right">7.97%</td>
+                    <td class="text-right">100.0%</td>
+                </tr>
+        </tbody>
+    </table>
+
+    <div class="section-title">Postingan Performa Terbaik (Top 10 Performing Posts)</div>
+    <table>
+        <thead>
+            <tr>
+                <th style="width: 40px;">Peringkat</th>
+                <th>Judul Konten</th>
+                <th class="text-right">Views</th>
+                <th class="text-right">Likes</th>
+                <th class="text-right">Komentar</th>
+                <th class="text-right">Shares</th>
+                <th class="text-right">Engagement Rate</th>
+            </tr>
+        </thead>
+        <tbody>
+            <tr>
+                    <td>#1</td>
+                    <td><strong>Top Performing Product Launch Post</strong><br><small style="color: #64748b;">Instagram â€¢ 30 Nov 2026</small></td>
+                    <td class="text-right">5,200</td>
+                    <td class="text-right">1,250</td>
+                    <td class="text-right">140</td>
+                    <td class="text-right">85</td>
+                    <td class="text-right font-bold">7.97%</td>
+                </tr>
+        </tbody>
+    </table>
+
+    <div class="footer">
+        Laporan ini dihasilkan secara otomatis oleh <strong>AwakAi â€” AI-Powered Multi-Tenant Social Media Management Platform</strong>.<br>
+        Data metrik bersumber langsung dari API resmi Meta Graph, YouTube Data API v3, TikTok Posting API, dan LinkedIn API.
+    </div>
+</body>
+</html>
