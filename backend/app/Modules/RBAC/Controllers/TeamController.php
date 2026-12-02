@@ -21,7 +21,7 @@ class TeamController extends Controller
     public function index(Request $request): JsonResponse
     {
         $companyId = app('current_company_id');
-        $members = $this->teamService->getCompanyMembers($companyId);
+        $members = $this->teamService->getCompanyMembers($companyId, $request->query('search'));
 
         return ApiResponse::success(
             data: $members,

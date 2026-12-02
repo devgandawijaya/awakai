@@ -4,6 +4,7 @@ import { useWorkspaceStore } from './stores/workspaceStore';
 import { PublicLayout } from './layouts/PublicLayout';
 import { AuthLayout } from './layouts/AuthLayout';
 import { DashboardLayout } from './layouts/DashboardLayout';
+import { ToastViewport } from './components/ui';
 import { LandingPageView } from './modules/landing/LandingPageView';
 import { LoginView } from './modules/auth/LoginView';
 import { RegisterView } from './modules/auth/RegisterView';
@@ -37,6 +38,18 @@ const PublishingMonitorView = lazy(() =>
 const AIContentStudioView = lazy(() =>
   import('./modules/ai/AIContentStudioView').then((m) => ({ default: m.AIContentStudioView }))
 );
+const AIProvidersAndAgentsView = lazy(() =>
+  import('./modules/agents/AIProvidersAndAgentsView').then((m) => ({ default: m.AIProvidersAndAgentsView }))
+);
+const VideoClipperView = lazy(() =>
+  import('./modules/clipper/VideoClipperView').then((m) => ({ default: m.VideoClipperView }))
+);
+const AutomationView = lazy(() =>
+  import('./modules/automation/AutomationView').then((m) => ({ default: m.AutomationView }))
+);
+const ContentStrategyView = lazy(() =>
+  import('./modules/strategy/ContentStrategyView').then((m) => ({ default: m.ContentStrategyView }))
+);
 const AnalyticsDashboardView = lazy(() =>
   import('./modules/analytics/AnalyticsDashboardView').then((m) => ({ default: m.AnalyticsDashboardView }))
 );
@@ -61,6 +74,10 @@ const VALID_TABS = [
   'composer',
   'approvals',
   'ai',
+  'agents',
+  'clipper',
+  'automation',
+  'strategy',
   'calendar',
   'publishing',
   'media',
@@ -202,6 +219,7 @@ export const App: React.FC = () => {
   if (isAuthenticated && (activeCompany || user?.is_super_admin)) {
     const resolvedTab = !activeCompany && user?.is_super_admin ? 'admin' : activeDashboardTab;
     return (
+      <>
       <DashboardLayout
         activeTab={resolvedTab}
         onSelectTab={handleSelectTab}
@@ -237,6 +255,10 @@ export const App: React.FC = () => {
               }}
             />
           )}
+          {activeDashboardTab === 'agents' && <AIProvidersAndAgentsView />}
+          {activeDashboardTab === 'clipper' && <VideoClipperView />}
+          {activeDashboardTab === 'automation' && <AutomationView />}
+          {activeDashboardTab === 'strategy' && <ContentStrategyView />}
           {activeDashboardTab === 'calendar' && <CalendarView />}
           {activeDashboardTab === 'publishing' && <PublishingMonitorView />}
           {activeDashboardTab === 'media' && <MediaLibraryView />}
@@ -269,6 +291,8 @@ export const App: React.FC = () => {
           )}
         </Suspense>
       </DashboardLayout>
+      <ToastViewport />
+    </>
     );
   }
 

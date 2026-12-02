@@ -145,14 +145,14 @@ class YouTubeAdapter implements SocialPublisherInterface
             return false;
         }
 
-        $credential = IntegrationCredential::where('platform_id', $account->platform_id)->first();
+        $credential = IntegrationCredential::resolveRuntimeConfig($account->platform_id, 'youtube', $account->company_id);
         if (!$credential) {
             return false;
         }
 
         $res = Http::post('https://oauth2.googleapis.com/token', [
-            'client_id' => $credential->client_id,
-            'client_secret' => $credential->getClientSecret(),
+            'client_id' => $credential['client_id'],
+            'client_secret' => $credential['client_secret'],
             'refresh_token' => $refreshToken,
             'grant_type' => 'refresh_token',
         ]);

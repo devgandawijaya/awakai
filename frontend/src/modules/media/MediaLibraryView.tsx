@@ -111,12 +111,15 @@ export const MediaLibraryView: React.FC = () => {
 
   const handleCreateFolder = async () => {
     const name = window.prompt('Masukkan nama folder baru:');
-    if (!name) return;
+    if (!name || !name.trim()) return;
     try {
-      const res = await api.post('/media/folders', { name });
-      if (res.data.success) fetchFolders();
-    } catch (err) {
-      console.error('Gagal membuat folder:', err);
+      const res = await api.post('/media/folders', { name: name.trim() });
+      if (res.data.success) {
+        setUploadFeedback(res.data.message || 'Folder berhasil dibuat.');
+        fetchFolders();
+      }
+    } catch (err: any) {
+      setUploadFeedback(err.response?.data?.message || 'Gagal membuat folder.');
     }
   };
 
@@ -305,7 +308,7 @@ export const MediaLibraryView: React.FC = () => {
                     <button
                       onClick={() => {
                         navigator.clipboard.writeText(asset.original_file_url);
-                        alert('URL file disalin ke clipboard.');
+                        setUploadFeedback('URL file disalin ke clipboard.');
                       }}
                       className="p-1.5 rounded-lg bg-white text-slate-800 hover:bg-slate-100 shadow"
                     >

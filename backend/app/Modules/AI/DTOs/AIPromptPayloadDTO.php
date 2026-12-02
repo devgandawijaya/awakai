@@ -13,6 +13,9 @@ class AIPromptPayloadDTO
         public ?array $responseSchema = null,
         public bool $requireJson = true,
         public ?string $companyId = null,
-        public ?array $inlineMedia = null
+        public ?array $inlineMedia = null,
+        public ?string $explicitApiKey = null,
+        public bool $explicitIsByok = false,
+        public int $timeoutSeconds = 30
     ) {}
 }

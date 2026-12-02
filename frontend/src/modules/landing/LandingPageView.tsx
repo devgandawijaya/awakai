@@ -240,7 +240,7 @@ export const LandingPageView: React.FC<LandingPageViewProps> = ({
               </div>
 
               <div className="p-8 rounded-2xl bg-white border border-slate-200/80 shadow-sm hover:shadow-md transition-shadow">
-                <div className="w-12 h-12 rounded-xl bg-indigo-50 text-indigo-600 flex items-center justify-center mb-6">
+                <div className="w-12 h-12 rounded-xl bg-brand-50 text-brand-600 flex items-center justify-center mb-6">
                   <Video className="w-6 h-6" />
                 </div>
                 <h3 className="text-xl font-bold text-navy-900 mb-3">FFmpeg Transcoding Pipeline</h3>
@@ -250,7 +250,7 @@ export const LandingPageView: React.FC<LandingPageViewProps> = ({
               </div>
 
               <div className="p-8 rounded-2xl bg-white border border-slate-200/80 shadow-sm hover:shadow-md transition-shadow">
-                <div className="w-12 h-12 rounded-xl bg-purple-50 text-purple-600 flex items-center justify-center mb-6">
+                <div className="w-12 h-12 rounded-xl bg-emerald-50 text-emerald-600 flex items-center justify-center mb-6">
                   <Layers className="w-6 h-6" />
                 </div>
                 <h3 className="text-xl font-bold text-navy-900 mb-3">Workflow Approval Berjenjang</h3>

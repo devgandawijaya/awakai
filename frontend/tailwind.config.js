@@ -8,25 +8,27 @@ export default {
     extend: {
       colors: {
         brand: {
-          50: '#EEF2FF',
-          100: '#E0E7FF',
-          200: '#C7D2FE',
-          300: '#A5B4FC',
-          400: '#818CF8',
-          500: '#6366F1',
-          600: '#4F46E5', // Primary Indigo
-          700: '#4338CA',
-          800: '#3730A3',
-          900: '#312E81',
+          50: '#F0FDF4',
+          100: '#DCFCE7',
+          200: '#BBF7D0',
+          300: '#86EFAC',
+          400: '#4ADE80',
+          500: '#22C55E',
+          600: '#16A34A', // Primary Enterprise Green
+          700: '#15803D',
+          800: '#166534',
+          900: '#14532D',
+          950: '#052E16',
         },
         accent: {
-          purple: '#7C3AED',
-          blue: '#2563EB',
-          cyan: '#06B6D4',
+          emerald: '#10B981',
+          teal: '#0D9488',
+          lime: '#65A30D',
         },
         navy: {
+          700: '#334155',
           800: '#1E293B',
-          900: '#0F172A', // Secondary Dark Navy
+          900: '#0F172A', // High-contrast Ink
           950: '#020617',
         }
       },

@@ -18,11 +18,13 @@ class SocialPlatform extends Model
         'name',
         'logo_icon',
         'is_active',
+        'capabilities',
         'created_at',
     ];
 
     protected $casts = [
         'is_active' => 'boolean',
+        'capabilities' => 'array',
         'created_at' => 'datetime',
     ];
 }

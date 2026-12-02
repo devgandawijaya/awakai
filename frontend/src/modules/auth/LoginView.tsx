@@ -135,24 +135,24 @@ export const LoginView: React.FC<LoginViewProps> = ({
         )}
       </button>
 
-      {/* Quick Demo Credentials for Fast Testing (DEV only) */}
+      {/* Quick Admin Credentials for Fast Testing (DEV only — Admin accounts only) */}
       {import.meta.env.DEV && (
         <div className="pt-4 border-t border-slate-100">
           <span className="block text-[11px] font-bold text-slate-400 uppercase tracking-wider mb-2 text-center">
-            Pilihan Akun Demo (Mode Dev)
+            Login Cepat Admin (Mode Dev)
           </span>
           <div className="grid grid-cols-2 gap-2 text-xs">
             <button
               type="button"
-              onClick={() => handleQuickDemo('owner@awakai.com')}
+              onClick={() => handleQuickDemo('admin@awakai.com')}
               className="py-1.5 px-2 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 font-medium text-[11px] truncate transition-colors text-center"
             >
-              Company Owner
+              Admin Workspace
             </button>
             <button
               type="button"
               onClick={() => handleQuickDemo('superadmin@awakai.com')}
-              className="py-1.5 px-2 rounded-lg bg-indigo-50 hover:bg-indigo-100 text-brand-700 font-medium text-[11px] truncate transition-colors text-center"
+              className="py-1.5 px-2 rounded-lg bg-brand-50 hover:bg-brand-100 text-brand-700 font-medium text-[11px] truncate transition-colors text-center"
             >
               Super Admin
             </button>

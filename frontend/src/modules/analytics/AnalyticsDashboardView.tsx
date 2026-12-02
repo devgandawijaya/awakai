@@ -382,7 +382,7 @@ export const AnalyticsDashboardView: React.FC = () => {
           {/* Export Report Button */}
           <button
             onClick={() => setIsExportModalOpen(true)}
-            className="flex items-center gap-1.5 px-4 py-2 rounded-xl bg-gradient-to-r from-brand-600 to-indigo-600 hover:from-brand-700 hover:to-indigo-700 text-white text-xs font-bold shadow-md shadow-brand-500/20 transition-all"
+            className="flex items-center gap-1.5 px-4 py-2 rounded-xl bg-gradient-to-r from-brand-600 to-brand-600 hover:from-brand-700 hover:to-brand-700 text-white text-xs font-bold shadow-md shadow-brand-500/20 transition-all"
           >
             <FileDown className="w-3.5 h-3.5" />
             <span>Ekspor Laporan</span>
@@ -424,7 +424,7 @@ export const AnalyticsDashboardView: React.FC = () => {
             <div className="bg-white p-5 rounded-2xl border border-slate-200 shadow-sm hover:border-slate-300 transition-all">
               <div className="flex items-center justify-between">
                 <span className="text-xs font-semibold text-slate-500">Jangkauan (Reach)</span>
-                <div className="w-8 h-8 rounded-lg bg-indigo-50 text-indigo-600 flex items-center justify-center">
+                <div className="w-8 h-8 rounded-lg bg-brand-50 text-brand-600 flex items-center justify-center">
                   <Users className="w-4 h-4" />
                 </div>
               </div>
@@ -556,7 +556,7 @@ export const AnalyticsDashboardView: React.FC = () => {
                     <MessageCircle className="w-3 h-3 text-blue-500" /> {formatNumber(overview?.totals.comments ?? 0)}
                   </span>
                   <span className="flex items-center gap-0.5">
-                    <Share2 className="w-3 h-3 text-indigo-500" /> {formatNumber(overview?.totals.shares ?? 0)}
+                    <Share2 className="w-3 h-3 text-brand-500" /> {formatNumber(overview?.totals.shares ?? 0)}
                   </span>
                 </div>
               </div>
@@ -578,7 +578,7 @@ export const AnalyticsDashboardView: React.FC = () => {
               {/* Chart Legend */}
               <div className="flex items-center gap-4 text-xs font-semibold">
                 <div className="flex items-center gap-1.5">
-                  <div className="w-3 h-3 rounded-full bg-indigo-500" />
+                  <div className="w-3 h-3 rounded-full bg-brand-500" />
                   <span className="text-slate-700">Jangkauan (Reach)</span>
                 </div>
                 <div className="flex items-center gap-1.5">
@@ -662,7 +662,7 @@ export const AnalyticsDashboardView: React.FC = () => {
                     {timeSeries.length > 1 && (
                       <polyline
                         fill="none"
-                        stroke="#6366f1"
+                        stroke="#16A34A"
                         strokeWidth="2.5"
                         points={timeSeries.map((p, idx) => {
                           const x = (idx / (timeSeries.length - 1)) * chartWidth;
@@ -696,7 +696,7 @@ export const AnalyticsDashboardView: React.FC = () => {
                             cx={x}
                             cy={yReach}
                             r={hoveredPoint?.date === p.date ? 6 : 3.5}
-                            fill="#6366f1"
+                            fill="#16A34A"
                             stroke="#ffffff"
                             strokeWidth="2"
                           />
@@ -722,7 +722,7 @@ export const AnalyticsDashboardView: React.FC = () => {
                   </div>
                   <div className="space-y-1">
                     <div className="flex items-center justify-between gap-4">
-                      <span className="text-indigo-400">Jangkauan:</span>
+                      <span className="text-brand-400">Jangkauan:</span>
                       <span className="font-bold">{hoveredPoint.reach.toLocaleString('id-ID')}</span>
                     </div>
                     <div className="flex items-center justify-between gap-4">

@@ -3,6 +3,7 @@
 namespace Database\Seeders;
 
 use App\Modules\Auth\Models\User;
+use App\Modules\Billing\Models\Plan;
 use App\Modules\Company\Models\Company;
 use App\Modules\Company\Models\UsageQuota;
 use App\Modules\RBAC\Models\Role;
@@ -15,7 +16,7 @@ class InitialTenantSeeder extends Seeder
 {
     public function run(): void
     {
-        // 1. Buat User Super Admin
+        // 1. User Super Admin (Platform-wide Administrator)
         $superAdmin = User::firstOrCreate(
             ['email' => 'superadmin@awakai.com'],
             [
@@ -35,12 +36,12 @@ class InitialTenantSeeder extends Seeder
             );
         }
 
-        // 2. Buat Demo Company A
-        $companyA = Company::firstOrCreate(
-            ['slug' => 'pt-awak-solusi-digital'],
+        // 2. User Admin Workspace Default (Hanya akun Admin, tanpa data dummy/hardcode kuota)
+        $adminWorkspace = Company::firstOrCreate(
+            ['slug' => 'awakai-workspace'],
             [
                 'id' => (string) Str::uuid(),
-                'name' => 'PT Awak Solusi Digital',
+                'name' => 'AwakAi Admin Workspace',
                 'timezone' => 'Asia/Jakarta',
                 'default_language' => 'id',
                 'status' => 'active',
@@ -48,141 +49,52 @@ class InitialTenantSeeder extends Seeder
         );
 
         UsageQuota::firstOrCreate(
-            ['company_id' => $companyA->id],
+            ['company_id' => $adminWorkspace->id],
             [
                 'id' => (string) Str::uuid(),
-                'used_brands' => 1,
-                'used_social_accounts' => 2,
-                'used_team_members' => 3,
-                'used_storage_bytes' => 1024 * 1024 * 250, // 250 MB
-                'used_monthly_posts' => 12,
-                'reset_at' => now()->addMonth(),
-            ]
-        );
-
-        DB::table('ai_credits')->updateOrInsert(
-            ['company_id' => $companyA->id],
-            [
-                'id' => (string) Str::uuid(),
-                'credit_balance' => 48500,
-                'total_used_credits' => 1500,
-                'updated_at' => now(),
-            ]
-        );
-
-        // 3. Buat Demo Company Owner untuk Company A
-        $ownerA = User::firstOrCreate(
-            ['email' => 'owner@awakai.com'],
-            [
-                'id' => (string) Str::uuid(),
-                'name' => 'Budi Pratama (Owner)',
-                'password_hash' => Hash::make('Password123!'),
-                'status' => 'active',
-                'email_verified_at' => now(),
-            ]
-        );
-
-        $ownerA->companies()->syncWithoutDetaching([
-            $companyA->id => [
-                'id' => (string) Str::uuid(),
-                'status' => 'active',
-                'joined_at' => now(),
-            ]
-        ]);
-
-        $ownerRole = Role::where('name', 'company_owner')->first();
-        if ($ownerRole) {
-            DB::table('user_roles')->updateOrInsert(
-                ['user_id' => $ownerA->id, 'role_id' => $ownerRole->id, 'company_id' => $companyA->id],
-                ['id' => (string) Str::uuid()]
-            );
-        }
-
-        // 4. Buat Demo Content Creator untuk Company A
-        $creatorA = User::firstOrCreate(
-            ['email' => 'creator@awakai.com'],
-            [
-                'id' => (string) Str::uuid(),
-                'name' => 'Siti Creator',
-                'password_hash' => Hash::make('Password123!'),
-                'status' => 'active',
-                'email_verified_at' => now(),
-            ]
-        );
-
-        $creatorA->companies()->syncWithoutDetaching([
-            $companyA->id => [
-                'id' => (string) Str::uuid(),
-                'status' => 'active',
-                'joined_at' => now(),
-            ]
-        ]);
-
-        $creatorRole = Role::where('name', 'content_creator')->first();
-        if ($creatorRole) {
-            DB::table('user_roles')->updateOrInsert(
-                ['user_id' => $creatorA->id, 'role_id' => $creatorRole->id, 'company_id' => $companyA->id],
-                ['id' => (string) Str::uuid()]
-            );
-        }
-
-        // 5. Buat Demo Company B (Untuk Pengujian Isolasi Tenant / Zero Data Leakage)
-        $companyB = Company::firstOrCreate(
-            ['slug' => 'cv-karya-mandiri-kreasi'],
-            [
-                'id' => (string) Str::uuid(),
-                'name' => 'CV Karya Mandiri Kreasi',
-                'timezone' => 'Asia/Makassar',
-                'default_language' => 'id',
-                'status' => 'active',
-            ]
-        );
-
-        UsageQuota::firstOrCreate(
-            ['company_id' => $companyB->id],
-            [
-                'id' => (string) Str::uuid(),
-                'used_brands' => 1,
-                'used_social_accounts' => 1,
+                'used_brands' => 0,
+                'used_social_accounts' => 0,
                 'used_team_members' => 1,
-                'used_storage_bytes' => 1024 * 1024 * 50,
-                'used_monthly_posts' => 4,
+                'used_storage_bytes' => 0,
+                'used_monthly_posts' => 0,
                 'reset_at' => now()->addMonth(),
             ]
         );
 
+        $freePlanCredits = (int) (Plan::where('code', 'free')->value('monthly_ai_credits') ?? 5000);
         DB::table('ai_credits')->updateOrInsert(
-            ['company_id' => $companyB->id],
+            ['company_id' => $adminWorkspace->id],
             [
                 'id' => (string) Str::uuid(),
-                'credit_balance' => 10000,
+                'credit_balance' => $freePlanCredits,
                 'total_used_credits' => 0,
                 'updated_at' => now(),
             ]
         );
 
-        $ownerB = User::firstOrCreate(
-            ['email' => 'owner.b@perusahaanb.com'],
+        $companyAdmin = User::firstOrCreate(
+            ['email' => 'admin@awakai.com'],
             [
                 'id' => (string) Str::uuid(),
-                'name' => 'Andi Wijaya (Owner B)',
+                'name' => 'Administrator AwakAi',
                 'password_hash' => Hash::make('Password123!'),
                 'status' => 'active',
                 'email_verified_at' => now(),
             ]
         );
 
-        $ownerB->companies()->syncWithoutDetaching([
-            $companyB->id => [
+        $companyAdmin->companies()->syncWithoutDetaching([
+            $adminWorkspace->id => [
                 'id' => (string) Str::uuid(),
                 'status' => 'active',
                 'joined_at' => now(),
-            ]
+            ],
         ]);
 
+        $ownerRole = Role::where('name', 'company_owner')->first();
         if ($ownerRole) {
             DB::table('user_roles')->updateOrInsert(
-                ['user_id' => $ownerB->id, 'role_id' => $ownerRole->id, 'company_id' => $companyB->id],
+                ['user_id' => $companyAdmin->id, 'role_id' => $ownerRole->id, 'company_id' => $adminWorkspace->id],
                 ['id' => (string) Str::uuid()]
             );
         }

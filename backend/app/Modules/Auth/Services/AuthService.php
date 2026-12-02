@@ -75,11 +75,12 @@ class AuthService
                 'reset_at' => now()->addMonth(),
             ]);
 
-            // 6. Inisialisasi Saldo Kredit AI Awal (Bonus Free 10,000 Kredit)
+            // 6. Inisialisasi Saldo Kredit AI Awal sesuai paket aktif (Free Tier allowance)
+            $freeAllowance = (int) (\App\Modules\Billing\Models\Plan::where('code', 'free')->value('monthly_ai_credits') ?? 5000);
             DB::table('ai_credits')->insert([
                 'id' => (string) Str::uuid(),
                 'company_id' => $company->id,
-                'credit_balance' => 10000,
+                'credit_balance' => $freeAllowance,
                 'total_used_credits' => 0,
                 'updated_at' => now(),
             ]);

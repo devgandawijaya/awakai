@@ -13,7 +13,8 @@ class AITextResultDTO
         public string $modelUsed = '',
         public ?string $errorMessage = null,
         public ?array $rawResponse = null,
-        public bool $isByok = false
+        public bool $isByok = false,
+        public string $providerName = ''
     ) {}
 
     public static function successful(
@@ -23,7 +24,8 @@ class AITextResultDTO
         int $completionTokens,
         string $modelUsed,
         array $rawResponse = [],
-        bool $isByok = false
+        bool $isByok = false,
+        string $providerName = ''
     ): self {
         return new self(
             success: true,
@@ -33,17 +35,23 @@ class AITextResultDTO
             completionTokens: $completionTokens,
             modelUsed: $modelUsed,
             rawResponse: $rawResponse,
-            isByok: $isByok
+            isByok: $isByok,
+            providerName: $providerName
         );
     }
 
-    public static function failure(string $errorMessage, string $modelUsed = '', array $rawResponse = []): self
-    {
+    public static function failure(
+        string $errorMessage,
+        string $modelUsed = '',
+        array $rawResponse = [],
+        string $providerName = ''
+    ): self {
         return new self(
             success: false,
             modelUsed: $modelUsed,
             errorMessage: $errorMessage,
-            rawResponse: $rawResponse
+            rawResponse: $rawResponse,
+            providerName: $providerName
         );
     }
 }

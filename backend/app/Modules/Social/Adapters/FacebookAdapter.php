@@ -158,15 +158,15 @@ class FacebookAdapter implements SocialPublisherInterface
             return false;
         }
 
-        $credential = IntegrationCredential::where('platform_id', $account->platform_id)->first();
+        $credential = IntegrationCredential::resolveRuntimeConfig($account->platform_id, 'facebook', $account->company_id);
         if (!$credential) {
             return false;
         }
 
         $res = Http::get("{$this->graphApiBase}/oauth/access_token", [
             'grant_type' => 'fb_exchange_token',
-            'client_id' => $credential->client_id,
-            'client_secret' => $credential->getClientSecret(),
+            'client_id' => $credential['client_id'],
+            'client_secret' => $credential['client_secret'],
             'fb_exchange_token' => $currentToken,
         ]);
 

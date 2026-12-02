@@ -16,10 +16,10 @@ class BrandController extends Controller
         protected BrandService $brandService
     ) {}
 
-    public function index(): JsonResponse
+    public function index(Request $request): JsonResponse
     {
         $companyId = App::make('current_company_id');
-        $brands = $this->brandService->getBrands($companyId);
+        $brands = $this->brandService->getBrands($companyId, $request->query('search'));
 
         return ApiResponse::success(
             data: $brands,
@@ -41,7 +41,8 @@ class BrandController extends Controller
 
     public function update(BrandRequest $request, string $id): JsonResponse
     {
-        $brand = $this->brandService->updateBrand($id, $request->validated());
+        $companyId = App::make('current_company_id');
+        $brand = $this->brandService->updateBrand($id, $request->validated(), $companyId);
 
         return ApiResponse::success(
             data: $brand,

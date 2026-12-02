@@ -19,6 +19,7 @@ class GenerateIdeasRequest extends FormRequest
             'count' => 'nullable|integer|min:1|max:10',
             'language' => 'nullable|string|max:10',
             'model' => 'nullable|string|max:64',
+            'agent_id' => 'nullable|uuid',
         ];
     }
 }

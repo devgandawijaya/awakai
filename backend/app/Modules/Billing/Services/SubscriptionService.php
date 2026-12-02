@@ -3,6 +3,7 @@
 namespace App\Modules\Billing\Services;
 
 use App\Modules\AI\Models\AiCredit;
+use App\Modules\AI\Services\AICreditMeteringService;
 use App\Modules\Billing\Adapters\PaymentGatewayFactory;
 use App\Modules\Billing\Models\Invoice;
 use App\Modules\Billing\Models\Payment;
@@ -20,7 +21,8 @@ class SubscriptionService
     public function __construct(
         protected QuotaEnforcementService $quotaService,
         protected InvoiceGeneratorService $invoiceService,
-        protected NotificationDispatcherService $notificationService
+        protected NotificationDispatcherService $notificationService,
+        protected AICreditMeteringService $aiCreditService
     ) {}
 
     /**
@@ -37,8 +39,8 @@ class SubscriptionService
             ->latest()
             ->first();
 
-        $aiCredit = AiCredit::where('company_id', $companyId)->first();
-        $aiBalance = $aiCredit ? $aiCredit->credit_balance : 0;
+        $aiStatus = $this->aiCreditService->getBalance($companyId);
+        $aiBalance = $aiStatus['credit_balance'];
 
         return [
             'plan' => [
@@ -88,6 +90,9 @@ class SubscriptionService
                 'ai_credits' => [
                     'balance' => $aiBalance,
                     'monthly_allowance' => $plan->monthly_ai_credits,
+                    'mode' => $aiStatus['mode'],
+                    'active_provider' => $aiStatus['active_provider'],
+                    'total_estimated_cost_usd' => $aiStatus['total_estimated_cost_usd'],
                 ],
             ],
         ];

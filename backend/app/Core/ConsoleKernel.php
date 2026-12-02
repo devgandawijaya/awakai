@@ -16,6 +16,7 @@ class ConsoleKernel extends BaseConsoleKernel
         \App\Modules\Social\Commands\RefreshSocialTokensCommand::class,
         \App\Modules\Publishing\Commands\DispatchScheduledPostsCommand::class,
         \App\Modules\Analytics\Commands\SyncPlatformMetricsCommand::class,
+        \App\Modules\Automation\Commands\DispatchAutomationsCommand::class,
     ];
 
     /**
@@ -34,6 +35,9 @@ class ConsoleKernel extends BaseConsoleKernel
 
         // Sync social media platform metrics every 6 hours
         $schedule->command('analytics:sync-metrics')->everySixHours()->withoutOverlapping();
+
+        // Dispatch due autonomous AI automations every minute
+        $schedule->command('automations:dispatch')->everyMinute()->withoutOverlapping();
     }
 
     /**

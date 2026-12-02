@@ -112,7 +112,7 @@ export const DashboardOverviewView: React.FC<DashboardOverviewViewProps> = ({
         <div className="bg-white p-5 rounded-2xl border border-slate-200/80 shadow-sm flex flex-col justify-between">
           <div className="flex items-center justify-between">
             <span className="text-xs font-bold text-slate-500 uppercase tracking-wider">Konten Terbit</span>
-            <div className="w-8 h-8 rounded-lg bg-indigo-50 text-brand-600 flex items-center justify-center">
+            <div className="w-8 h-8 rounded-lg bg-brand-50 text-brand-600 flex items-center justify-center">
               <Calendar className="w-4 h-4" />
             </div>
           </div>
@@ -133,28 +133,46 @@ export const DashboardOverviewView: React.FC<DashboardOverviewViewProps> = ({
           </button>
         </div>
 
-        {/* Card 3: Kredit AI */}
+        {/* Card 3: Kredit AI / Provider AI Perusahaan */}
         <div className="bg-white p-5 rounded-2xl border border-slate-200/80 shadow-sm flex flex-col justify-between">
           <div className="flex items-center justify-between">
-            <span className="text-xs font-bold text-slate-500 uppercase tracking-wider">Kredit AI</span>
+            <span className="text-xs font-bold text-slate-500 uppercase tracking-wider">
+              {quotas?.ai_mode === 'byok' ? 'AI Perusahaan (BYOK)' : 'Kredit AI'}
+            </span>
             <div className="w-8 h-8 rounded-lg bg-amber-50 text-amber-600 flex items-center justify-center">
               <Coins className="w-4 h-4" />
             </div>
           </div>
           <div className="mt-4">
-            <div className="text-2xl font-black text-navy-900">
-              {quotas ? (quotas.ai_credit_balance ?? 0).toLocaleString('id-ID') : '...'}
-            </div>
-            <div className="flex items-center space-x-1.5 text-xs text-brand-600 font-semibold mt-1">
-              <Sparkles className="w-3.5 h-3.5 text-amber-500" />
-              <span>{quotas?.plan_name || 'Kuota AI Workspace'}</span>
-            </div>
+            {quotas?.ai_mode === 'byok' && quotas?.active_ai_provider ? (
+              <>
+                <div className="text-xl font-black text-navy-900 truncate">
+                  {quotas.active_ai_provider.label || quotas.active_ai_provider.provider_name}
+                </div>
+                <div className="flex items-center space-x-1.5 text-xs text-brand-600 font-semibold mt-1">
+                  <Sparkles className="w-3.5 h-3.5 text-brand-600" />
+                  <span>
+                    BYOK Aktif • Est. ${Number(quotas.ai_total_estimated_cost_usd ?? 0).toFixed(4)}
+                  </span>
+                </div>
+              </>
+            ) : (
+              <>
+                <div className="text-2xl font-black text-navy-900">
+                  {quotas ? (quotas.ai_credit_balance ?? 0).toLocaleString('id-ID') : '...'}
+                </div>
+                <div className="flex items-center space-x-1.5 text-xs text-brand-600 font-semibold mt-1">
+                  <Sparkles className="w-3.5 h-3.5 text-amber-500" />
+                  <span>{quotas?.plan_name || 'Kuota AI Workspace'}</span>
+                </div>
+              </>
+            )}
           </div>
           <button
-            onClick={() => onNavigateTab('ai')}
+            onClick={() => onNavigateTab(quotas?.ai_mode === 'byok' ? 'agents' : 'ai')}
             className="mt-4 pt-3 border-t border-slate-100 text-xs font-bold text-brand-600 hover:text-brand-700 flex items-center justify-between"
           >
-            <span>Buka AI Studio</span>
+            <span>{quotas?.ai_mode === 'byok' ? 'Kelola AI Perusahaan' : 'Buka AI Studio'}</span>
             <ArrowUpRight className="w-3.5 h-3.5" />
           </button>
         </div>
@@ -211,7 +229,7 @@ export const DashboardOverviewView: React.FC<DashboardOverviewViewProps> = ({
       <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
         <div
           onClick={() => onNavigateTab('ai')}
-          className="p-6 rounded-2xl bg-gradient-to-br from-indigo-500/5 to-purple-500/10 border border-indigo-100 hover:border-brand-300 cursor-pointer transition-all hover:shadow-md"
+          className="p-6 rounded-2xl bg-gradient-to-br from-brand-500/5 to-emerald-500/10 border border-brand-100 hover:border-brand-300 cursor-pointer transition-all hover:shadow-md"
         >
           <div className="w-10 h-10 rounded-xl gradient-ai-bg text-white flex items-center justify-center mb-4">
             <Sparkles className="w-5 h-5" />
@@ -239,7 +257,7 @@ export const DashboardOverviewView: React.FC<DashboardOverviewViewProps> = ({
           onClick={() => onNavigateTab('media')}
           className="p-6 rounded-2xl bg-white border border-slate-200 hover:border-brand-300 cursor-pointer transition-all hover:shadow-md"
         >
-          <div className="w-10 h-10 rounded-xl bg-purple-50 text-purple-600 flex items-center justify-center mb-4">
+          <div className="w-10 h-10 rounded-xl bg-emerald-50 text-emerald-600 flex items-center justify-center mb-4">
             <Layers className="w-5 h-5" />
           </div>
           <h3 className="text-base font-bold text-navy-900">Transcoding FFmpeg & Media</h3>

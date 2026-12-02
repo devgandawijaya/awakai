@@ -25,25 +25,33 @@ class PostMetric extends Model
         'platform_post_id',
         'platform',
         'views_count',
+        'watch_time_seconds',
         'likes_count',
         'comments_count',
         'shares_count',
+        'saves_count',
+        'clicks_count',
         'reach_count',
         'impressions_count',
         'engagement_rate',
         'raw_data',
+        'metric_availability',
         'recorded_date',
     ];
 
     protected $casts = [
         'views_count' => 'integer',
+        'watch_time_seconds' => 'integer',
         'likes_count' => 'integer',
         'comments_count' => 'integer',
         'shares_count' => 'integer',
+        'saves_count' => 'integer',
+        'clicks_count' => 'integer',
         'reach_count' => 'integer',
         'impressions_count' => 'integer',
         'engagement_rate' => 'float',
         'raw_data' => 'array',
+        'metric_availability' => 'array',
         'recorded_date' => 'date',
     ];
 

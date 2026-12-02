@@ -1,10 +1,14 @@
 <?php
 
 use App\Core\Responses\ApiResponse;
+use App\Http\Controllers\OpenApiController;
 use App\Modules\Admin\Controllers\AdminController;
 use App\Modules\AI\Controllers\AIController;
+use App\Modules\AI\Controllers\AIAgentController;
+use App\Modules\AI\Controllers\AIProviderController;
 use App\Modules\Analytics\Controllers\AnalyticsController;
 use App\Modules\Approval\Controllers\ApprovalController;
+use App\Modules\Automation\Controllers\AutomationController;
 use App\Modules\Auth\Controllers\AuthController;
 use App\Modules\Billing\Controllers\BillingController;
 use App\Modules\Billing\Controllers\PaymentWebhookController;
@@ -19,7 +23,10 @@ use App\Modules\Publishing\Controllers\PublishingController;
 use App\Modules\RBAC\Controllers\TeamController;
 use App\Modules\Social\Controllers\SocialAccountController;
 use App\Modules\Social\Controllers\SocialOAuthController;
+use App\Modules\Social\Controllers\SocialOAuthCredentialController;
+use App\Modules\Strategy\Controllers\StrategyController;
 use App\Modules\Support\Controllers\TenantTicketController;
+use App\Modules\VideoClipper\Controllers\VideoClipperController;
 use Illuminate\Support\Facades\Route;
 
 /*
@@ -30,7 +37,7 @@ use Illuminate\Support\Facades\Route;
 
 Route::prefix('v1')->group(function () {
 
-    // Healthcheck endpoint
+    // Healthcheck & OpenAPI Specification
     Route::get('/health', function () {
         return ApiResponse::success([
             'status' => 'healthy',
@@ -38,6 +45,7 @@ Route::prefix('v1')->group(function () {
             'version' => '1.0.0',
         ], 'AwakAi API Gateway is running smoothly.');
     });
+    Route::get('/openapi.json', [OpenApiController::class, 'spec']);
 
     // Public Authentication Endpoints
     Route::prefix('auth')->group(function () {
@@ -117,6 +125,15 @@ Route::prefix('v1')->group(function () {
                 Route::get('/posts/{id}', [ContentPostController::class, 'show']);
                 Route::put('/posts/{id}', [ContentPostController::class, 'update']);
                 Route::delete('/posts/{id}', [ContentPostController::class, 'destroy']);
+                Route::get('/posts/{id}/versions', [ContentPostController::class, 'versions']);
+                Route::post('/posts/{id}/versions/{versionId}/restore', [ContentPostController::class, 'restoreVersion']);
+                Route::get('/categories', [ContentPostController::class, 'categories']);
+                Route::post('/categories', [ContentPostController::class, 'storeCategory']);
+                Route::get('/tags', [ContentPostController::class, 'tags']);
+                Route::post('/tags', [ContentPostController::class, 'storeTag']);
+                Route::get('/templates', [ContentPostController::class, 'templates']);
+                Route::post('/templates', [ContentPostController::class, 'storeTemplate']);
+                Route::delete('/templates/{id}', [ContentPostController::class, 'destroyTemplate']);
                 Route::post('/posts/{id}/submit-approval', [ApprovalController::class, 'submitApproval']);
                 Route::post('/posts/{id}/approve', [ContentPostController::class, 'approve']);
                 Route::post('/posts/{id}/review', [ApprovalController::class, 'review']);
@@ -137,6 +154,9 @@ Route::prefix('v1')->group(function () {
             // Social Media Integration Engine (Phase 3)
             Route::prefix('social')->group(function () {
                 Route::get('/platforms', [SocialAccountController::class, 'platforms']);
+                Route::get('/oauth-credentials', [SocialOAuthCredentialController::class, 'index'])->middleware('role.permission:social.view');
+                Route::put('/oauth-credentials/{platform}', [SocialOAuthCredentialController::class, 'upsert'])->middleware('role.permission:social.connect');
+                Route::delete('/oauth-credentials/{platform}', [SocialOAuthCredentialController::class, 'destroy'])->middleware('role.permission:social.connect');
                 Route::get('/oauth/{platform}/redirect', [SocialOAuthController::class, 'redirect']);
                 Route::get('/accounts', [SocialAccountController::class, 'index']);
                 Route::post('/accounts/telegram', [SocialAccountController::class, 'connectTelegram'])->middleware('tenant.quota:social_accounts');
@@ -155,7 +175,7 @@ Route::prefix('v1')->group(function () {
                 Route::get('/stats', [PublishingController::class, 'stats']);
             });
 
-            // AI Content Studio (Phase 5 & 11)
+            // AI Content Studio, BYOK Providers & AI Agents
             Route::prefix('ai')->middleware('throttle:ai_generation')->group(function () {
                 Route::post('/generate/caption', [AIController::class, 'generateCaption']);
                 Route::post('/generate/hashtags', [AIController::class, 'generateHashtags']);
@@ -168,6 +188,21 @@ Route::prefix('v1')->group(function () {
                 Route::post('/generate/from-video', [AIController::class, 'generateFromVideo']);
                 Route::get('/models', [AIController::class, 'models']);
                 Route::get('/credits', [AIController::class, 'credits']);
+
+                Route::get('/providers', [AIProviderController::class, 'index']);
+                Route::post('/providers', [AIProviderController::class, 'store']);
+                Route::put('/providers/{id}', [AIProviderController::class, 'update']);
+                Route::delete('/providers/{id}', [AIProviderController::class, 'destroy']);
+                Route::post('/providers/{id}/test', [AIProviderController::class, 'testConnection']);
+                Route::post('/providers/{id}/set-default', [AIProviderController::class, 'setDefault']);
+                Route::get('/usage-logs', [AIProviderController::class, 'usageLogs']);
+
+                Route::get('/agents', [AIAgentController::class, 'index']);
+                Route::post('/agents', [AIAgentController::class, 'store']);
+                Route::get('/agents/{id}', [AIAgentController::class, 'show']);
+                Route::put('/agents/{id}', [AIAgentController::class, 'update']);
+                Route::delete('/agents/{id}', [AIAgentController::class, 'destroy']);
+                Route::post('/agents/{id}/execute', [AIAgentController::class, 'execute']);
             });
 
             // Multi-Channel Notifications (Phase 6)
@@ -191,6 +226,16 @@ Route::prefix('v1')->group(function () {
                 Route::post('/export/pdf', [AnalyticsController::class, 'exportPdf'])->middleware('role.permission:analytics.export');
                 Route::post('/export/excel', [AnalyticsController::class, 'exportExcel'])->middleware('role.permission:analytics.export');
                 Route::post('/sync-now', [AnalyticsController::class, 'syncNow'])->middleware('role.permission:analytics.view');
+                Route::get('/accounts', [AnalyticsController::class, 'accounts'])->middleware('role.permission:analytics.view');
+                Route::post('/insights', [AnalyticsController::class, 'aiInsights'])->middleware('role.permission:analytics.view');
+            });
+
+            // AI Content Strategy Planner
+            Route::prefix('strategy')->group(function () {
+                Route::get('/', [StrategyController::class, 'index']);
+                Route::post('/generate', [StrategyController::class, 'generate']);
+                Route::delete('/{id}', [StrategyController::class, 'destroy']);
+                Route::post('/items/{itemId}/promote', [StrategyController::class, 'promoteItem']);
             });
 
             // SaaS Subscription, Quota & Billing Engine (Phase 8)
@@ -217,6 +262,30 @@ Route::prefix('v1')->group(function () {
                 Route::get('/articles', [TenantTicketController::class, 'knowledgeArticles']);
                 Route::get('/articles/{slug}', [TenantTicketController::class, 'showArticle']);
             });
+
+            // Asynchronous AI Video Clipper Pipeline
+            Route::prefix('video-clipper')->group(function () {
+                Route::get('/jobs', [VideoClipperController::class, 'index']);
+                Route::post('/jobs', [VideoClipperController::class, 'store']);
+                Route::get('/jobs/{id}', [VideoClipperController::class, 'show']);
+                Route::delete('/jobs/{id}', [VideoClipperController::class, 'destroy']);
+                Route::put('/clips/{clipId}', [VideoClipperController::class, 'updateClip']);
+                Route::post('/clips/{clipId}/save-to-library', [VideoClipperController::class, 'saveToLibrary']);
+            });
+
+            // Autonomous AI Automation Engine
+            Route::prefix('automations')->group(function () {
+                Route::get('/', [AutomationController::class, 'index']);
+                Route::post('/', [AutomationController::class, 'store']);
+                Route::put('/{id}', [AutomationController::class, 'update']);
+                Route::delete('/{id}', [AutomationController::class, 'destroy']);
+                Route::post('/{id}/pause', [AutomationController::class, 'pause']);
+                Route::post('/{id}/resume', [AutomationController::class, 'resume']);
+                Route::post('/{id}/stop', [AutomationController::class, 'stop']);
+                Route::post('/{id}/trigger', [AutomationController::class, 'trigger']);
+                Route::post('/emergency-stop', [AutomationController::class, 'emergencyStopAll']);
+                Route::get('/executions', [AutomationController::class, 'executions']);
+            });
         });
 
         // Super Admin Control Plane (Phase 9) - Global platform-wide access
@@ -236,6 +305,8 @@ Route::prefix('v1')->group(function () {
             Route::put('/tickets/{id}/status', [AdminController::class, 'updateTicketStatus']);
             Route::get('/cms/sections', [AdminController::class, 'cmsSections']);
             Route::put('/cms/sections/{key}', [AdminController::class, 'updateCmsSection']);
+            Route::get('/audit-logs', [AdminController::class, 'auditLogs']);
+            Route::get('/queue-jobs', [AdminController::class, 'queueJobs']);
         });
     });
 });

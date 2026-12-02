@@ -65,7 +65,13 @@ class MediaUploadService
         $s3Path = "originals/{$assetId}.{$extension}";
 
         $disk = Storage::disk('s3');
-        $putSuccess = $disk->put($s3Path, file_get_contents($file->getRealPath()));
+        try {
+            $putSuccess = $disk->put($s3Path, file_get_contents($file->getRealPath()));
+        } catch (\Throwable $e) {
+            throw ValidationException::withMessages([
+                'file' => ['Gagal mengunggah file ke object storage (S3/MinIO): ' . $e->getMessage()],
+            ]);
+        }
         if (!$putSuccess) {
             throw ValidationException::withMessages([
                 'file' => ['Gagal mengunggah file ke object storage (S3/MinIO). Periksa koneksi storage Anda.'],

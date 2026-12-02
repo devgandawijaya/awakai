@@ -70,6 +70,9 @@ class AnalyticsQueryService
         $currLikes = (int) $currentRows->sum('likes_count');
         $currComments = (int) $currentRows->sum('comments_count');
         $currShares = (int) $currentRows->sum('shares_count');
+        $currSaves = (int) $currentRows->sum('saves_count');
+        $currClicks = (int) $currentRows->sum('clicks_count');
+        $currWatchTime = (int) $currentRows->sum('watch_time_seconds');
 
         $currInteractions = $currLikes + $currComments + $currShares;
         $prevInteractions = (int) ($previousRows->sum('likes_count') + $previousRows->sum('comments_count') + $previousRows->sum('shares_count'));
@@ -94,9 +97,13 @@ class AnalyticsQueryService
                 'likes' => $currLikes,
                 'comments' => $currComments,
                 'shares' => $currShares,
+                'saves' => $currSaves,
+                'clicks' => $currClicks,
+                'watch_time_seconds' => $currWatchTime,
                 'engagement_rate' => $currEngagement,
                 'published_posts' => $totalPosts,
             ],
+            'availability_notes' => $currentRows->pluck('metric_availability')->filter()->values()->all(),
             'growth_percentage' => [
                 'reach' => $this->calculatePercentageGrowth($currReach, $prevReach),
                 'impressions' => $this->calculatePercentageGrowth($currImpressions, $prevImpressions),
@@ -128,6 +135,8 @@ class AnalyticsQueryService
             'tiktok' => 'TikTok',
             'linkedin' => 'LinkedIn',
             'telegram' => 'Telegram',
+            'x' => 'X (Twitter)',
+            'pinterest' => 'Pinterest',
         ];
 
         $result = [];
@@ -313,5 +322,47 @@ class AnalyticsQueryService
         }
 
         return round((($current - $previous) / $previous) * 100, 1);
+    }
+
+    /**
+     * Compare connected social accounts side-by-side based on available snapshots.
+     */
+    public function getAccountComparison(string $companyId, array $filters): array
+    {
+        $dates = $this->resolveDateRange($filters);
+        $brandId = $filters['brand_id'] ?? null;
+
+        $snapshots = $this->getLatestSnapshots($companyId, $dates['start'], $dates['end'], $brandId, ['socialAccount.platform'])
+            ->groupBy('social_account_id');
+
+        $accountMetrics = SocialAccountMetric::where('company_id', $companyId)
+            ->orderByDesc('recorded_date')
+            ->get()
+            ->unique('social_account_id')
+            ->keyBy('social_account_id');
+
+        $comparison = [];
+        foreach ($snapshots as $accountId => $rows) {
+            $first = $rows->first();
+            $acc = $first?->socialAccount;
+            $accSnap = $accountMetrics->get($accountId);
+
+            $comparison[] = [
+                'social_account_id' => $accountId,
+                'account_name' => $acc?->account_name ?? 'Akun Sosial',
+                'platform' => $acc?->platform?->code ?? $first?->platform,
+                'followers_count' => $accSnap?->followers_count ?? 0,
+                'posts_count' => $rows->pluck('content_post_id')->filter()->unique()->count(),
+                'reach' => (int) $rows->sum('reach_count'),
+                'impressions' => (int) $rows->sum('impressions_count'),
+                'views' => (int) $rows->sum('views_count'),
+                'saves' => (int) $rows->sum('saves_count'),
+                'clicks' => (int) $rows->sum('clicks_count'),
+                'interactions' => (int) $rows->sum(fn ($m) => $m->likes_count + $m->comments_count + $m->shares_count),
+                'engagement_rate' => round((float) $rows->avg('engagement_rate'), 2),
+            ];
+        }
+
+        return $comparison;
     }
 }

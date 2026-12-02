@@ -13,7 +13,7 @@ export const PublicLayout: React.FC<PublicLayoutProps> = ({
   onNavigateRegister,
 }) => {
   return (
-    <div className="min-h-screen flex flex-col bg-slate-50 text-slate-900">
+    <div className="min-h-screen flex flex-col bg-white text-slate-900">
       {/* Top Navbar */}
       <header className="sticky top-0 z-50 glass-panel border-b border-slate-200">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between">
@@ -62,7 +62,7 @@ export const PublicLayout: React.FC<PublicLayoutProps> = ({
       </main>
 
       {/* Footer */}
-      <footer className="bg-navy-900 text-slate-400 py-12 border-t border-slate-800">
+      <footer className="bg-brand-950 text-slate-300 py-12 border-t border-brand-900">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
           <div className="grid grid-cols-1 md:grid-cols-4 gap-8 mb-8">
             <div className="space-y-3">

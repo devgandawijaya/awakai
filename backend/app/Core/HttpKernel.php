@@ -20,6 +20,10 @@ class HttpKernel extends BaseHttpKernel
      * The application's route middleware groups.
      */
     protected $middlewareGroups = [
+        'web' => [
+            \Illuminate\Routing\Middleware\SubstituteBindings::class,
+        ],
+
         'api' => [
             \Illuminate\Routing\Middleware\SubstituteBindings::class,
         ],

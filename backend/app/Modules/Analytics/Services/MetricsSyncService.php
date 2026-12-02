@@ -14,10 +14,6 @@ use Illuminate\Support\Facades\Log;
 
 class MetricsSyncService
 {
-    /**
-     * Sinkronisasi metrik untuk semua postingan yang terbit dalam 30 hari terakhir.
-     * Dapat dibatasi pada satu company tertentu.
-     */
     public function syncRecentPosts(?string $companyId = null): array
     {
         $cutoffDate = Carbon::now()->subDays(30);
@@ -27,9 +23,7 @@ class MetricsSyncService
             ->where('published_at', '>=', $cutoffDate);
 
         if ($companyId) {
-            $query->whereHas('job', function ($q) use ($companyId) {
-                $q->where('company_id', $companyId);
-            });
+            $query->whereHas('job', fn ($q) => $q->where('company_id', $companyId));
         }
 
         $results = $query->get();
@@ -52,7 +46,6 @@ class MetricsSyncService
             }
         }
 
-        // Juga perbarui metrik akun sosial
         $this->syncSocialAccounts($companyId);
 
         return [
@@ -62,9 +55,6 @@ class MetricsSyncService
         ];
     }
 
-    /**
-     * Sinkronisasi metrik satu postingan dari API platform resmi.
-     */
     public function syncSingleResult(PublishingResult $result): PostMetric
     {
         $job = $result->job;
@@ -79,29 +69,27 @@ class MetricsSyncService
 
         $platformCode = strtolower($account->platform?->code ?? 'instagram');
         $adapter = SocialPublisherFactory::make($platformCode);
-
-        // Panggil getStatus dari adapter platform resmi
         $platformData = $adapter->getStatus($account, $result->platform_post_id);
 
         $parsed = $this->parsePlatformMetrics($platformCode, $platformData);
 
-        // Update JSON snapshot di publishing_results
         $result->update([
-            'performance_metrics' => array_merge($result->performance_metrics ?? [], $parsed),
+            'performance_metrics' => array_merge($result->performance_metrics ?? [], $parsed['metrics'], [
+                'availability' => $parsed['availability'],
+            ]),
         ]);
 
+        $m = $parsed['metrics'];
         $today = Carbon::today()->toDateString();
 
-        // Hitung engagement rate resmi
         $engagementRate = PostMetric::calculateEngagementRate(
-            $parsed['likes'],
-            $parsed['comments'],
-            $parsed['shares'],
-            $parsed['reach'],
-            $parsed['impressions']
+            $m['likes'],
+            $m['comments'],
+            $m['shares'],
+            $m['reach'],
+            $m['impressions']
         );
 
-        // Simpan / update record di tabel post_metrics
         return PostMetric::updateOrCreate(
             [
                 'social_account_id' => $account->id,
@@ -113,114 +101,127 @@ class MetricsSyncService
                 'content_post_id' => $job->post_id,
                 'publishing_result_id' => $result->id,
                 'platform' => $platformCode,
-                'views_count' => $parsed['views'],
-                'likes_count' => $parsed['likes'],
-                'comments_count' => $parsed['comments'],
-                'shares_count' => $parsed['shares'],
-                'reach_count' => $parsed['reach'],
-                'impressions_count' => $parsed['impressions'],
+                'views_count' => $m['views'],
+                'watch_time_seconds' => $m['watch_time_seconds'],
+                'likes_count' => $m['likes'],
+                'comments_count' => $m['comments'],
+                'shares_count' => $m['shares'],
+                'saves_count' => $m['saves'],
+                'clicks_count' => $m['clicks'],
+                'reach_count' => $m['reach'],
+                'impressions_count' => $m['impressions'],
                 'engagement_rate' => $engagementRate,
                 'raw_data' => $platformData,
+                'metric_availability' => $parsed['availability'],
             ]
         );
     }
 
     /**
-     * Parsing payload metrik spesifik masing-masing platform media sosial.
+     * Strictly parse official API fields WITHOUT fabricating unavailable metrics.
      */
     protected function parsePlatformMetrics(string $platform, array $data): array
     {
-        $defaults = [
+        $metrics = [
             'views' => 0,
+            'watch_time_seconds' => 0,
             'likes' => 0,
             'comments' => 0,
             'shares' => 0,
+            'saves' => 0,
+            'clicks' => 0,
             'reach' => 0,
             'impressions' => 0,
         ];
 
+        $availability = array_fill_keys(array_keys($metrics), 'unavailable');
+
+        if (isset($data['error']) || (($data['status'] ?? null) === 'error')) {
+            $errStatus = (isset($data['error']['code']) && in_array((int) $data['error']['code'], [10, 190, 200, 403], true))
+                ? 'permission_error'
+                : 'api_error';
+            foreach ($availability as $k => $v) {
+                $availability[$k] = $errStatus;
+            }
+            return ['metrics' => $metrics, 'availability' => $availability];
+        }
+
+        $assign = function (string $key, mixed $value) use (&$metrics, &$availability): void {
+            if ($value !== null) {
+                $metrics[$key] = (int) $value;
+                $availability[$key] = 'available';
+            }
+        };
+
         switch ($platform) {
             case 'instagram':
-                $likes = (int) ($data['like_count'] ?? 0);
-                $comments = (int) ($data['comments_count'] ?? 0);
-                $defaults['likes'] = $likes;
-                $defaults['comments'] = $comments;
-                // Estimasi reach/impressions dari engagement resmi
-                $defaults['impressions'] = (int) ($data['impressions'] ?? ($likes + $comments) * 8);
-                $defaults['reach'] = (int) ($data['reach'] ?? ($likes + $comments) * 6);
-                $defaults['views'] = (int) ($data['video_views'] ?? 0);
+                $assign('likes', $data['like_count'] ?? null);
+                $assign('comments', $data['comments_count'] ?? null);
+                $assign('impressions', $data['impressions'] ?? null);
+                $assign('reach', $data['reach'] ?? null);
+                $assign('views', $data['video_views'] ?? null);
+                $assign('saves', $data['saved'] ?? null);
                 break;
 
             case 'facebook':
-                $reactions = (int) ($data['reactions']['summary']['total_count'] ?? $data['likes'] ?? 0);
-                $comments = (int) ($data['comments']['summary']['total_count'] ?? $data['comments'] ?? 0);
-                $shares = (int) ($data['shares']['count'] ?? $data['shares'] ?? 0);
-                $defaults['likes'] = $reactions;
-                $defaults['comments'] = $comments;
-                $defaults['shares'] = $shares;
-                $defaults['reach'] = (int) ($data['reach'] ?? ($reactions + $comments + $shares) * 7);
-                $defaults['impressions'] = (int) ($data['impressions'] ?? ($reactions + $comments + $shares) * 10);
+                $assign('likes', $data['reactions']['summary']['total_count'] ?? ($data['likes'] ?? null));
+                $assign('comments', $data['comments']['summary']['total_count'] ?? ($data['comments'] ?? null));
+                $assign('shares', $data['shares']['count'] ?? ($data['shares'] ?? null));
+                $assign('reach', $data['reach'] ?? null);
+                $assign('impressions', $data['impressions'] ?? null);
                 break;
 
             case 'youtube':
                 $stats = $data['items'][0]['statistics'] ?? $data['statistics'] ?? [];
-                $views = (int) ($stats['viewCount'] ?? 0);
-                $likes = (int) ($stats['likeCount'] ?? 0);
-                $comments = (int) ($stats['commentCount'] ?? 0);
-                $defaults['views'] = $views;
-                $defaults['likes'] = $likes;
-                $defaults['comments'] = $comments;
-                $defaults['impressions'] = $views;
-                $defaults['reach'] = (int) round($views * 0.85);
+                $assign('views', $stats['viewCount'] ?? null);
+                $assign('likes', $stats['likeCount'] ?? null);
+                $assign('comments', $stats['commentCount'] ?? null);
                 break;
 
             case 'tiktok':
-                $defaults['views'] = (int) ($data['share_info']['views'] ?? $data['view_count'] ?? $data['views'] ?? 0);
-                $defaults['likes'] = (int) ($data['like_count'] ?? $data['likes'] ?? 0);
-                $defaults['comments'] = (int) ($data['comment_count'] ?? $data['comments'] ?? 0);
-                $defaults['shares'] = (int) ($data['share_count'] ?? $data['shares'] ?? 0);
-                $defaults['reach'] = $defaults['views'];
-                $defaults['impressions'] = (int) round($defaults['views'] * 1.2);
+                $assign('views', $data['share_info']['views'] ?? $data['view_count'] ?? $data['views'] ?? null);
+                $assign('likes', $data['like_count'] ?? $data['likes'] ?? null);
+                $assign('comments', $data['comment_count'] ?? $data['comments'] ?? null);
+                $assign('shares', $data['share_count'] ?? $data['shares'] ?? null);
                 break;
 
             case 'linkedin':
                 $stats = $data['totalShareStatistics'] ?? $data;
-                $defaults['impressions'] = (int) ($stats['impressionCount'] ?? $data['impressions'] ?? 0);
-                $defaults['likes'] = (int) ($stats['likeCount'] ?? $data['likes'] ?? 0);
-                $defaults['comments'] = (int) ($stats['commentCount'] ?? $data['comments'] ?? 0);
-                $defaults['shares'] = (int) ($stats['shareCount'] ?? $data['shares'] ?? 0);
-                $defaults['reach'] = (int) round($defaults['impressions'] * 0.75);
+                $assign('impressions', $stats['impressionCount'] ?? ($data['impressions'] ?? null));
+                $assign('likes', $stats['likeCount'] ?? ($data['likes'] ?? null));
+                $assign('comments', $stats['commentCount'] ?? ($data['comments'] ?? null));
+                $assign('shares', $stats['shareCount'] ?? ($data['shares'] ?? null));
+                $assign('clicks', $stats['clickCount'] ?? null);
+                break;
+
+            case 'x':
+                $pm = $data['data']['public_metrics'] ?? $data['public_metrics'] ?? [];
+                $npm = $data['data']['non_public_metrics'] ?? [];
+                $assign('likes', $pm['like_count'] ?? null);
+                $assign('comments', $pm['reply_count'] ?? null);
+                $assign('shares', $pm['retweet_count'] ?? null);
+                $assign('impressions', $npm['impression_count'] ?? ($pm['impression_count'] ?? null));
+                $assign('clicks', $npm['url_link_clicks'] ?? null);
+                break;
+
+            case 'pinterest':
+                $all = $data['all']['summary_metrics'] ?? $data['summary_metrics'] ?? $data;
+                $assign('impressions', $all['IMPRESSION'] ?? null);
+                $assign('saves', $all['SAVE'] ?? null);
+                $assign('clicks', ($all['PIN_CLICK'] ?? 0) + ($all['OUTBOUND_CLICK'] ?? 0) ?: null);
                 break;
 
             case 'telegram':
-                $views = (int) ($data['views'] ?? 0);
-                $forwards = (int) ($data['forwards'] ?? 0);
-                $defaults['views'] = $views;
-                $defaults['shares'] = $forwards;
-                $defaults['impressions'] = $views;
-                $defaults['reach'] = $views;
+                // Telegram Bot API does not provide view/engagement stats for channel messages
                 break;
         }
 
-        // Pastikan reach minimal sama dengan total interaksi agar rasional
-        $totalInteractions = $defaults['likes'] + $defaults['comments'] + $defaults['shares'];
-        if ($defaults['reach'] < $totalInteractions) {
-            $defaults['reach'] = $totalInteractions;
-        }
-        if ($defaults['impressions'] < $defaults['reach']) {
-            $defaults['impressions'] = $defaults['reach'];
-        }
-
-        return $defaults;
+        return ['metrics' => $metrics, 'availability' => $availability];
     }
 
-    /**
-     * Sinkronisasi data tingkat akun sosial (pengikut & jumlah post).
-     */
     public function syncSocialAccounts(?string $companyId = null): void
     {
         $query = SocialAccount::query()->where('connection_status', 'connected');
-
         if ($companyId) {
             $query->where('company_id', $companyId);
         }
@@ -230,16 +231,13 @@ class MetricsSyncService
 
         foreach ($accounts as $account) {
             try {
-                // Menghitung postingan terbit akun ini
                 $postCount = PublishingJob::where('social_account_id', $account->id)
                     ->where('status', 'success')
                     ->count();
 
-                // Hitung rata-rata engagement rate dari postingan akun ini
                 $avgEngagement = PostMetric::where('social_account_id', $account->id)
                     ->avg('engagement_rate') ?? 0.0;
 
-                // Followers snapshot dari metadata akun resmi (0 jika platform belum menyediakan count)
                 $followers = (int) ($account->meta_data['followers_count'] ?? 0);
                 $following = (int) ($account->meta_data['following_count'] ?? 0);
 

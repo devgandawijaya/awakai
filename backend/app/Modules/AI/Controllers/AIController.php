@@ -6,10 +6,14 @@ use App\Core\Responses\ApiResponse;
 use App\Http\Controllers\Controller;
 use App\Modules\AI\Models\AiModel;
 use App\Modules\AI\Requests\GenerateCaptionRequest;
+use App\Modules\AI\Requests\GenerateFromUrlRequest;
+use App\Modules\AI\Requests\GenerateFromVideoRequest;
 use App\Modules\AI\Requests\GenerateHashtagsRequest;
 use App\Modules\AI\Requests\GenerateIdeasRequest;
+use App\Modules\AI\Requests\GenerateImagePromptRequest;
 use App\Modules\AI\Requests\GenerateScriptRequest;
 use App\Modules\AI\Requests\RepurposeContentRequest;
+use App\Modules\AI\Requests\RewriteContentRequest;
 use App\Modules\AI\Services\AICreditMeteringService;
 use App\Modules\AI\Services\AIGenerationService;
 use Exception;
@@ -114,11 +118,40 @@ class AIController extends Controller
      */
     public function models(): JsonResponse
     {
+        $companyId = app()->bound('current_company_id') ? app('current_company_id') : null;
         $models = AiModel::where('is_active', true)
             ->whereHas('provider', fn ($q) => $q->where('is_active', true))
             ->with('provider')
             ->get();
-        return ApiResponse::success($models, 'Active AI models retrieved successfully.');
+
+        $meta = [];
+        if ($companyId) {
+            $creditSummary = $this->meteringService->getBalance($companyId);
+            $activeProviderNames = \App\Modules\AI\Models\CompanyAiProvider::where('company_id', $companyId)
+                ->where('is_active', true)
+                ->pluck('provider_name')
+                ->unique()
+                ->values()
+                ->all();
+
+            $defaultModel = $creditSummary['active_provider']['default_model_code'] ?? null;
+            if (!empty($activeProviderNames)) {
+                $models = $models->sortByDesc(function ($m) use ($activeProviderNames, $defaultModel) {
+                    if ($defaultModel && $m->model_code === $defaultModel) {
+                        return 2;
+                    }
+                    return in_array(strtolower($m->provider?->name ?? ''), $activeProviderNames, true) ? 1 : 0;
+                })->values();
+            }
+
+            $meta = [
+                'has_byok' => $creditSummary['mode'] === 'byok',
+                'company_default_model' => $defaultModel,
+                'active_providers' => $activeProviderNames,
+            ];
+        }
+
+        return ApiResponse::success($models, 'Active AI models retrieved successfully.', 200, $meta);
     }
 
     /**
@@ -137,23 +170,13 @@ class AIController extends Controller
      * Rewrite content, adjust tone, or translate.
      * POST /api/v1/ai/generate/rewrite
      */
-    public function generateRewrite(Request $request): JsonResponse
+    public function generateRewrite(RewriteContentRequest $request): JsonResponse
     {
-        $request->validate([
-            'brand_id' => ['nullable', 'uuid'],
-            'text' => ['required', 'string'],
-            'target_tone' => ['nullable', 'string', 'max:128'],
-            'target_language' => ['nullable', 'string', 'max:10'],
-            'model' => ['nullable', 'string', 'max:64'],
-        ]);
-
         $companyId = app('current_company_id');
         $userId = auth()->id();
 
         try {
-            $result = $this->aiService->generateRewrite($companyId, $userId, $request->only([
-                'brand_id', 'text', 'target_tone', 'target_language', 'model'
-            ]));
+            $result = $this->aiService->generateRewrite($companyId, $userId, $request->validated());
             return ApiResponse::success($result, 'Content rewritten successfully.');
         } catch (Exception $e) {
             return ApiResponse::error($e->getMessage(), null, 400);
@@ -164,24 +187,13 @@ class AIController extends Controller
      * Generate visual image and thumbnail creative prompts.
      * POST /api/v1/ai/generate/image-prompt
      */
-    public function generateImagePrompt(Request $request): JsonResponse
+    public function generateImagePrompt(GenerateImagePromptRequest $request): JsonResponse
     {
-        $request->validate([
-            'brand_id' => ['nullable', 'uuid'],
-            'topic' => ['required', 'string'],
-            'platform' => ['nullable', 'string', 'max:32'],
-            'visual_style' => ['nullable', 'string', 'max:128'],
-            'aspect_ratio' => ['nullable', 'string', 'max:16'],
-            'model' => ['nullable', 'string', 'max:64'],
-        ]);
-
         $companyId = app('current_company_id');
         $userId = auth()->id();
 
         try {
-            $result = $this->aiService->generateImagePrompt($companyId, $userId, $request->only([
-                'brand_id', 'topic', 'platform', 'visual_style', 'aspect_ratio', 'model'
-            ]));
+            $result = $this->aiService->generateImagePrompt($companyId, $userId, $request->validated());
             return ApiResponse::success($result, 'AI Image Prompts generated successfully.');
         } catch (Exception $e) {
             return ApiResponse::error($e->getMessage(), null, 400);
@@ -192,22 +204,13 @@ class AIController extends Controller
      * Generate structured content from web URL.
      * POST /api/v1/ai/generate/from-url
      */
-    public function generateFromUrl(Request $request): JsonResponse
+    public function generateFromUrl(GenerateFromUrlRequest $request): JsonResponse
     {
-        $request->validate([
-            'brand_id' => ['required', 'uuid'],
-            'url' => ['required', 'url'],
-            'model' => ['nullable', 'string', 'max:64'],
-            'language' => ['nullable', 'string', 'max:10'],
-        ]);
-
         $companyId = app('current_company_id');
         $userId = auth()->id();
 
         try {
-            $result = $this->aiService->generateFromUrl($companyId, $userId, $request->only([
-                'brand_id', 'url', 'model', 'language'
-            ]));
+            $result = $this->aiService->generateFromUrl($companyId, $userId, $request->validated());
             return ApiResponse::success($result, 'Konten berhasil digenerate dari tautan URL.');
         } catch (Exception $e) {
             return ApiResponse::error($e->getMessage(), null, 400);
@@ -218,15 +221,8 @@ class AIController extends Controller
      * Generate structured content from uploaded local video.
      * POST /api/v1/ai/generate/from-video
      */
-    public function generateFromVideo(Request $request): JsonResponse
+    public function generateFromVideo(GenerateFromVideoRequest $request): JsonResponse
     {
-        $request->validate([
-            'brand_id' => ['required', 'uuid'],
-            'video' => ['required', 'file', 'mimes:mp4,mov,webm,avi,mkv', 'max:102400'], // max 100MB
-            'model' => ['nullable', 'string', 'max:64'],
-            'language' => ['nullable', 'string', 'max:10'],
-        ]);
-
         $companyId = app('current_company_id');
         $userId = auth()->id();
 
@@ -234,7 +230,7 @@ class AIController extends Controller
             $result = $this->aiService->generateFromVideo(
                 $companyId,
                 $userId,
-                $request->only(['brand_id', 'model', 'language']),
+                $request->validated(),
                 $request->file('video')
             );
             return ApiResponse::success($result, 'Konten video berhasil dianalisis dan diracik.');

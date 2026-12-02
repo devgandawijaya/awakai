@@ -134,14 +134,14 @@ class TikTokAdapter implements SocialPublisherInterface
             return false;
         }
 
-        $credential = IntegrationCredential::where('platform_id', $account->platform_id)->first();
+        $credential = IntegrationCredential::resolveRuntimeConfig($account->platform_id, 'tiktok', $account->company_id);
         if (!$credential) {
             return false;
         }
 
         $res = Http::asForm()->post("{$this->apiBase}/oauth/token/", [
-            'client_key' => $credential->client_id,
-            'client_secret' => $credential->getClientSecret(),
+            'client_key' => $credential['client_id'],
+            'client_secret' => $credential['client_secret'],
             'grant_type' => 'refresh_token',
             'refresh_token' => $refreshToken,
         ]);

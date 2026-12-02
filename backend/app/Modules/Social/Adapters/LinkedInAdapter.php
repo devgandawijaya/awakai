@@ -159,7 +159,7 @@ class LinkedInAdapter implements SocialPublisherInterface
             return false;
         }
 
-        $credential = IntegrationCredential::where('platform_id', $account->platform_id)->first();
+        $credential = IntegrationCredential::resolveRuntimeConfig($account->platform_id, 'linkedin', $account->company_id);
         if (!$credential) {
             return false;
         }
@@ -167,8 +167,8 @@ class LinkedInAdapter implements SocialPublisherInterface
         $res = Http::asForm()->post('https://www.linkedin.com/oauth/v2/accessToken', [
             'grant_type' => 'refresh_token',
             'refresh_token' => $refreshToken,
-            'client_id' => $credential->client_id,
-            'client_secret' => $credential->getClientSecret(),
+            'client_id' => $credential['client_id'],
+            'client_secret' => $credential['client_secret'],
         ]);
 
         if ($res->successful()) {

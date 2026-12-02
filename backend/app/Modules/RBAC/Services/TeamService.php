@@ -24,9 +24,9 @@ class TeamService
     /**
      * Dapatkan daftar seluruh anggota tim di perusahaan aktif.
      */
-    public function getCompanyMembers(string $companyId): Collection
+    public function getCompanyMembers(string $companyId, ?string $search = null): Collection
     {
-        $members = DB::table('company_users')
+        $query = DB::table('company_users')
             ->join('users', 'company_users.user_id', '=', 'users.id')
             ->leftJoin('user_roles', function ($join) use ($companyId) {
                 $join->on('users.id', '=', 'user_roles.user_id')
@@ -44,9 +44,17 @@ class TeamService
                 'roles.name as role',
                 'roles.display_name as role_display',
                 'roles.description as role_description',
-            ])
-            ->orderBy('company_users.joined_at', 'asc')
-            ->get();
+            ]);
+
+        if (!empty(trim((string) $search))) {
+            $term = '%' . mb_strtolower(trim((string) $search)) . '%';
+            $query->where(function ($q) use ($term) {
+                $q->whereRaw('LOWER(users.name) LIKE ?', [$term])
+                    ->orWhereRaw('LOWER(users.email) LIKE ?', [$term]);
+            });
+        }
+
+        $members = $query->orderBy('company_users.joined_at', 'asc')->get();
 
         return $members->map(function ($member) {
             $member->is_owner = ($member->role === 'company_owner');
@@ -155,16 +163,7 @@ class TeamService
             );
 
             // Perbarui kuota pemakaian tim
-            $usage = UsageQuota::firstOrCreate(['company_id' => $companyId]);
-            $usage->increment('used_team_members');
-
-            $plan = $this->quotaService->getActivePlan($companyId);
-            $this->quotaService->checkAndNotifyThresholds(
-                $companyId,
-                'team_members',
-                $usage->used_team_members,
-                $plan->max_team_members
-            );
+            $this->quotaService->incrementTeamMembers($companyId);
 
             CompanyService::recordAudit(
                 companyId: $companyId,

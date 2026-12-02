@@ -21,8 +21,8 @@ class ContentPostController extends Controller
         $companyId = App::make('current_company_id');
         $posts = $this->contentService->getPosts(
             companyId: $companyId,
-            filters: $request->only(['brand_id', 'status', 'start_date', 'end_date']),
-            perPage: $request->input('per_page', 15)
+            filters: $request->only(['brand_id', 'status', 'category_id', 'tag_id', 'content_format', 'search', 'start_date', 'end_date']),
+            perPage: (int) $request->input('per_page', 15)
         );
 
         return ApiResponse::paginated($posts, 'Daftar konten berhasil dimuat.');
@@ -56,12 +56,80 @@ class ContentPostController extends Controller
 
     public function update(ContentPostRequest $request, string $id): JsonResponse
     {
-        $post = $this->contentService->updatePost($id, $request->validated());
+        $post = $this->contentService->updatePost($id, $request->validated(), $request->user()?->id);
 
         return ApiResponse::success(
             data: $post,
             message: 'Konten postingan berhasil diperbarui.'
         );
+    }
+
+    public function versions(string $id): JsonResponse
+    {
+        return ApiResponse::success(
+            $this->contentService->getVersions($id),
+            'Riwayat versi konten berhasil dimuat.'
+        );
+    }
+
+    public function restoreVersion(Request $request, string $id, string $versionId): JsonResponse
+    {
+        $post = $this->contentService->restoreVersion($id, $versionId, $request->user()?->id);
+        return ApiResponse::success($post, 'Versi konten berhasil dipulihkan.');
+    }
+
+    public function categories(): JsonResponse
+    {
+        $companyId = App::make('current_company_id');
+        return ApiResponse::success($this->contentService->listCategories($companyId), 'Daftar kategori konten berhasil dimuat.');
+    }
+
+    public function storeCategory(Request $request): JsonResponse
+    {
+        $validated = $request->validate(['name' => ['required', 'string', 'max:128']]);
+        $companyId = App::make('current_company_id');
+        return ApiResponse::created($this->contentService->createCategory($companyId, $validated['name']), 'Kategori konten berhasil dibuat.');
+    }
+
+    public function tags(): JsonResponse
+    {
+        $companyId = App::make('current_company_id');
+        return ApiResponse::success($this->contentService->listTags($companyId), 'Daftar tag konten berhasil dimuat.');
+    }
+
+    public function storeTag(Request $request): JsonResponse
+    {
+        $validated = $request->validate(['name' => ['required', 'string', 'max:64']]);
+        $companyId = App::make('current_company_id');
+        return ApiResponse::created($this->contentService->createTag($companyId, $validated['name']), 'Tag konten berhasil dibuat.');
+    }
+
+    public function templates(Request $request): JsonResponse
+    {
+        $companyId = App::make('current_company_id');
+        return ApiResponse::success(
+            $this->contentService->listTemplates($companyId, $request->query('brand_id')),
+            'Daftar template konten berhasil dimuat.'
+        );
+    }
+
+    public function storeTemplate(Request $request): JsonResponse
+    {
+        $validated = $request->validate([
+            'brand_id' => ['nullable', 'uuid'],
+            'title' => ['required', 'string', 'max:255'],
+            'template_body' => ['required', 'string'],
+            'default_hashtags' => ['nullable', 'array'],
+        ]);
+        $companyId = App::make('current_company_id');
+        return ApiResponse::created($this->contentService->createTemplate($companyId, $validated), 'Template konten berhasil disimpan.');
+    }
+
+    public function destroyTemplate(string $id): JsonResponse
+    {
+        $companyId = App::make('current_company_id');
+        $this->contentService->deleteTemplate($companyId, $id);
+        return ApiResponse::success(null, 'Template konten berhasil dihapus.');
     }
 
     public function submitApproval(string $id): JsonResponse

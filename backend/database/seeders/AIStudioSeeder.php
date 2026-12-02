@@ -12,12 +12,12 @@ class AIStudioSeeder extends Seeder
 {
     public function run(): void
     {
-        // 1. Providers
+        // 1. Providers (tanpa hardcode API key dummy)
         $gemini = AiProvider::firstOrCreate(
             ['name' => 'gemini'],
             [
                 'api_base_url' => 'https://generativelanguage.googleapis.com/v1beta',
-                'encrypted_api_key' => Crypt::encryptString(env('GEMINI_API_KEY', 'demo_gemini_key')),
+                'encrypted_api_key' => env('GEMINI_API_KEY') ? Crypt::encryptString(env('GEMINI_API_KEY')) : null,
                 'is_active' => true,
             ]
         );
@@ -26,7 +26,16 @@ class AIStudioSeeder extends Seeder
             ['name' => 'openai'],
             [
                 'api_base_url' => 'https://api.openai.com/v1',
-                'encrypted_api_key' => Crypt::encryptString(env('OPENAI_API_KEY', 'demo_openai_key')),
+                'encrypted_api_key' => env('OPENAI_API_KEY') ? Crypt::encryptString(env('OPENAI_API_KEY')) : null,
+                'is_active' => true,
+            ]
+        );
+
+        $anthropic = AiProvider::firstOrCreate(
+            ['name' => 'anthropic'],
+            [
+                'api_base_url' => 'https://api.anthropic.com/v1',
+                'encrypted_api_key' => env('ANTHROPIC_API_KEY') ? Crypt::encryptString(env('ANTHROPIC_API_KEY')) : null,
                 'is_active' => true,
             ]
         );
@@ -62,6 +71,18 @@ class AIStudioSeeder extends Seeder
                 'model_code' => 'gpt-4o',
                 'display_name' => 'OpenAI GPT-4o (Kreativitas Maksimal)',
                 'token_credit_ratio' => 3,
+            ],
+            [
+                'provider_id' => $anthropic->id,
+                'model_code' => 'claude-3-5-sonnet-latest',
+                'display_name' => 'Anthropic Claude 3.5 Sonnet (Copywriting & Analisis Mendalam)',
+                'token_credit_ratio' => 3,
+            ],
+            [
+                'provider_id' => $anthropic->id,
+                'model_code' => 'claude-3-5-haiku-latest',
+                'display_name' => 'Anthropic Claude 3.5 Haiku (Cepat & Efisien)',
+                'token_credit_ratio' => 1,
             ],
         ];
 

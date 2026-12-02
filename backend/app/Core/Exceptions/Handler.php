@@ -3,6 +3,7 @@
 namespace App\Core\Exceptions;
 
 use App\Core\Responses\ApiResponse;
+use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Auth\AuthenticationException;
 use Illuminate\Foundation\Exceptions\Handler as ExceptionHandler;
 use Illuminate\Validation\ValidationException;
@@ -43,6 +44,16 @@ class Handler extends ExceptionHandler
                     message: 'Unauthenticated or session expired.',
                     statusCode: 401,
                     errorCode: 'ERR_UNAUTHENTICATED'
+                );
+            }
+        });
+
+        $this->renderable(function (AuthorizationException $e, $request) {
+            if ($request->is('api/*') || $request->wantsJson()) {
+                return ApiResponse::error(
+                    message: $e->getMessage() ?: 'Forbidden: insufficient permissions for this resource.',
+                    statusCode: 403,
+                    errorCode: 'ERR_FORBIDDEN'
                 );
             }
         });

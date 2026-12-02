@@ -16,6 +16,8 @@ class SocialPublisherFactory
             'tiktok' => new TikTokAdapter(),
             'linkedin' => new LinkedInAdapter(),
             'telegram' => new TelegramAdapter(),
+            'x', 'twitter' => new XAdapter(),
+            'pinterest' => new PinterestAdapter(),
             default => throw new InvalidArgumentException("Unsupported social media platform: [{$platformCode}]"),
         };
     }

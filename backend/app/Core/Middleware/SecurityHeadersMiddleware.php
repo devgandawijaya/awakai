@@ -37,9 +37,10 @@ class SecurityHeadersMiddleware
         $response->headers->set('Strict-Transport-Security', 'max-age=31536000; includeSubDomains; preload');
 
         // Content Security Policy (CSP)
+        $swaggerOrigin = $request->is('docs') ? ' https://unpkg.com' : '';
         $csp = "default-src 'self'; " .
-               "script-src 'self' 'unsafe-inline' 'unsafe-eval' https://app.midtrans.com https://app.sandbox.midtrans.com https://js.stripe.com; " .
-               "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; " .
+               "script-src 'self' 'unsafe-inline' 'unsafe-eval' https://app.midtrans.com https://app.sandbox.midtrans.com https://js.stripe.com{$swaggerOrigin}; " .
+               "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com{$swaggerOrigin}; " .
                "font-src 'self' data: https://fonts.gstatic.com; " .
                "img-src 'self' data: blob: https:; " .
                "connect-src 'self' https: wss:; " .

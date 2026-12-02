@@ -18,6 +18,7 @@ class RepurposeContentRequest extends FormRequest
             'source_content' => 'required|string|min:5|max:10000',
             'language' => 'nullable|string|max:10',
             'model' => 'nullable|string|max:64',
+            'agent_id' => 'nullable|uuid',
         ];
     }
 }

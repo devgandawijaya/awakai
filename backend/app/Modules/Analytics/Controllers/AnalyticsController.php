@@ -3,6 +3,7 @@
 namespace App\Modules\Analytics\Controllers;
 
 use App\Core\Responses\ApiResponse;
+use App\Modules\AI\Services\AIRouterService;
 use App\Modules\Analytics\Models\AnalyticsReport;
 use App\Modules\Analytics\Services\AnalyticsQueryService;
 use App\Modules\Analytics\Services\MetricsSyncService;
@@ -147,5 +148,43 @@ class AnalyticsController
         $result = $this->syncService->syncRecentPosts($companyId);
 
         return ApiResponse::success($result, 'Sinkronisasi metrik dari platform resmi selesai.');
+    }
+
+    public function accounts(Request $request): JsonResponse
+    {
+        $companyId = app('current_company_id');
+        return ApiResponse::success(
+            $this->queryService->getAccountComparison($companyId, $request->all()),
+            'Perbandingan performa akun sosial berhasil dimuat.'
+        );
+    }
+
+    public function aiInsights(Request $request, AIRouterService $aiRouter): JsonResponse
+    {
+        $companyId = app('current_company_id');
+        $overview = $this->queryService->getOverview($companyId, $request->all());
+        $platforms = $this->queryService->getPlatformComparison($companyId, $request->all());
+
+        $payloadJson = json_encode(['overview' => $overview, 'platforms' => $platforms], JSON_UNESCAPED_UNICODE);
+        $prompt = "Analisis data metrik aktual berikut tanpa mengarang angka baru. Pisahkan temuan berbasis data dan rekomendasi/asumsi. Data:\n{$payloadJson}\n\nKembalikan JSON: {\"summary\": \"...\", \"key_findings\": [\"...\"], \"recommendations\": [\"...\"], \"data_limitations\": \"...\"}";
+
+        try {
+            $exec = $aiRouter->execute(
+                companyId: $companyId,
+                userId: $request->user()->id,
+                featureType: 'analytics_insights',
+                systemInstruction: 'Anda adalah Senior Social Media Data Analyst yang jujur dan ketat terhadap validitas data.',
+                userPrompt: $prompt,
+                requireJson: true
+            );
+
+            return ApiResponse::success([
+                'insights' => $exec['result']->structuredData ?? ['summary' => $exec['result']->rawText],
+                'based_on_period' => $overview['period'],
+                'has_real_data' => $overview['has_real_data'],
+            ], 'Insight analitik AI berhasil dihasilkan.');
+        } catch (\Exception $e) {
+            return ApiResponse::error($e->getMessage(), null, 400);
+        }
     }
 }

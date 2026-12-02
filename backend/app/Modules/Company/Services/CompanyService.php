@@ -2,6 +2,7 @@
 
 namespace App\Modules\Company\Services;
 
+use App\Modules\AI\Services\AICreditMeteringService;
 use App\Modules\Billing\Services\QuotaEnforcementService;
 use App\Modules\Company\Models\Company;
 use Illuminate\Support\Facades\DB;
@@ -10,7 +11,8 @@ use Illuminate\Support\Str;
 class CompanyService
 {
     public function __construct(
-        protected QuotaEnforcementService $quotaService
+        protected QuotaEnforcementService $quotaService,
+        protected AICreditMeteringService $aiCreditService
     ) {}
 
     /**
@@ -52,8 +54,8 @@ class CompanyService
         $plan = $this->quotaService->getActivePlan($companyId);
         $usage = $this->quotaService->getUsage($companyId);
 
-        // Ambil saldo kredit AI
-        $aiCredit = DB::table('ai_credits')->where('company_id', $companyId)->first();
+        // Ambil saldo kredit AI & provider aktif perusahaan
+        $aiStatus = $this->aiCreditService->getBalance($companyId);
 
         return [
             'id' => $company->id,
@@ -78,8 +80,11 @@ class CompanyService
                 'max_storage_bytes' => $plan->storage_limit_bytes,
                 'used_monthly_posts' => $usage->used_monthly_posts ?? 0,
                 'monthly_post_limit' => $plan->monthly_post_limit,
-                'ai_credit_balance' => $aiCredit?->credit_balance ?? 0,
-                'monthly_ai_credits' => $plan->monthly_ai_credits,
+                'ai_credit_balance' => $aiStatus['credit_balance'],
+                'monthly_ai_credits' => $aiStatus['monthly_allowance'],
+                'ai_mode' => $aiStatus['mode'],
+                'active_ai_provider' => $aiStatus['active_provider'],
+                'ai_total_estimated_cost_usd' => $aiStatus['total_estimated_cost_usd'],
                 'plan_name' => $plan->name,
             ],
         ];

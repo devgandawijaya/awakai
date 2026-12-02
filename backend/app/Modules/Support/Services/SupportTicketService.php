@@ -139,6 +139,13 @@ class SupportTicketService
         if (!empty($filters['status'])) {
             $query->where('status', $filters['status']);
         }
+        if (!empty(trim((string) ($filters['search'] ?? '')))) {
+            $term = '%' . mb_strtolower(trim((string) $filters['search'])) . '%';
+            $query->where(function ($q) use ($term) {
+                $q->whereRaw('LOWER(ticket_number) LIKE ?', [$term])
+                    ->orWhereRaw('LOWER(subject) LIKE ?', [$term]);
+            });
+        }
 
         return $query->orderByDesc('updated_at')->paginate($filters['per_page'] ?? 10);
     }
@@ -158,6 +165,13 @@ class SupportTicketService
         }
         if (!empty($filters['category'])) {
             $query->where('category', $filters['category']);
+        }
+        if (!empty(trim((string) ($filters['search'] ?? '')))) {
+            $term = '%' . mb_strtolower(trim((string) $filters['search'])) . '%';
+            $query->where(function ($q) use ($term) {
+                $q->whereRaw('LOWER(ticket_number) LIKE ?', [$term])
+                    ->orWhereRaw('LOWER(subject) LIKE ?', [$term]);
+            });
         }
 
         return $query->orderByDesc('created_at')->paginate($filters['per_page'] ?? 15);

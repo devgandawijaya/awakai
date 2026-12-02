@@ -20,11 +20,20 @@ class OAuthManagerService
      */
     public function getAuthorizationUrl(string $platformCode, string $companyId, string $brandId, ?string $customRedirectUri = null): string
     {
-        $platform = SocialPlatform::where('code', $platformCode)->firstOrFail();
-        $credential = IntegrationCredential::where('platform_id', $platform->id)->first();
+        if ($platformCode === 'telegram') {
+            throw new Exception('Telegram does not use OAuth redirect flow. Use Bot Token connection endpoint.');
+        }
 
-        $clientId = $credential?->client_id ?? config("services.{$platformCode}.client_id", 'mock_client_id');
-        $redirectUri = $customRedirectUri ?? $credential?->redirect_url ?? url("/api/v1/social/oauth/{$platformCode}/callback");
+        $platform = SocialPlatform::where('code', $platformCode)->firstOrFail();
+        $config = IntegrationCredential::resolveRuntimeConfig($platform->id, $platformCode, $companyId);
+
+        if (!$config) {
+            throw new Exception("Kredensial OAuth untuk {$platform->name} belum dikonfigurasi. Silakan atur Client ID dan Client Secret pada halaman Integrasi Media Sosial.");
+        }
+
+        $clientId = $config['client_id'];
+        $redirectUri = $customRedirectUri ?? $config['redirect_url'];
+        $defaultScopes = !empty($config['default_scopes']) ? $config['default_scopes'] : null;
 
         $statePayload = json_encode([
             'company_id' => $companyId,
@@ -36,12 +45,13 @@ class OAuthManagerService
         $state = urlencode(Crypt::encryptString($statePayload));
 
         return match ($platformCode) {
-            'instagram' => $this->getInstagramAuthUrl($clientId, $redirectUri, $state, $credential?->default_scopes),
-            'facebook' => $this->getFacebookAuthUrl($clientId, $redirectUri, $state, $credential?->default_scopes),
-            'youtube' => $this->getYouTubeAuthUrl($clientId, $redirectUri, $state, $credential?->default_scopes),
-            'tiktok' => $this->getTikTokAuthUrl($clientId, $redirectUri, $state, $credential?->default_scopes),
-            'linkedin' => $this->getLinkedInAuthUrl($clientId, $redirectUri, $state, $credential?->default_scopes),
-            'telegram' => throw new Exception('Telegram does not use OAuth redirect flow. Use Bot Token connection endpoint.'),
+            'instagram' => $this->getInstagramAuthUrl($clientId, $redirectUri, $state, $defaultScopes),
+            'facebook' => $this->getFacebookAuthUrl($clientId, $redirectUri, $state, $defaultScopes),
+            'youtube' => $this->getYouTubeAuthUrl($clientId, $redirectUri, $state, $defaultScopes),
+            'tiktok' => $this->getTikTokAuthUrl($clientId, $redirectUri, $state, $defaultScopes),
+            'linkedin' => $this->getLinkedInAuthUrl($clientId, $redirectUri, $state, $defaultScopes),
+            'x' => $this->getXAuthUrl($clientId, $redirectUri, $state, $defaultScopes),
+            'pinterest' => $this->getPinterestAuthUrl($clientId, $redirectUri, $state, $defaultScopes),
             default => throw new Exception("Unsupported platform for OAuth: [{$platformCode}]"),
         };
     }
@@ -76,6 +86,18 @@ class OAuthManagerService
         return "https://www.linkedin.com/oauth/v2/authorization?response_type=code&client_id={$clientId}&redirect_uri=" . urlencode($redirectUri) . "&state={$state}&scope=" . urlencode($scopeStr);
     }
 
+    protected function getXAuthUrl(string $clientId, string $redirectUri, string $state, ?array $scopes): string
+    {
+        $scopeStr = implode(' ', $scopes ?: ['tweet.read', 'tweet.write', 'users.read', 'offline.access']);
+        return "https://twitter.com/i/oauth2/authorize?response_type=code&client_id={$clientId}&redirect_uri=" . urlencode($redirectUri) . "&scope=" . urlencode($scopeStr) . "&state={$state}&code_challenge=challenge&code_challenge_method=plain";
+    }
+
+    protected function getPinterestAuthUrl(string $clientId, string $redirectUri, string $state, ?array $scopes): string
+    {
+        $scopeStr = implode(',', $scopes ?: ['boards:read', 'pins:read', 'pins:write', 'user_accounts:read']);
+        return "https://www.pinterest.com/oauth/?client_id={$clientId}&redirect_uri=" . urlencode($redirectUri) . "&response_type=code&scope=" . urlencode($scopeStr) . "&state={$state}";
+    }
+
     /**
      * Handle OAuth callback: verify state, exchange code, fetch profile, save token and account.
      */
@@ -101,11 +123,15 @@ class OAuthManagerService
         $companyId = $stateData['company_id'];
         $brandId = $stateData['brand_id'];
         $platform = SocialPlatform::where('code', $platformCode)->firstOrFail();
-        $credential = IntegrationCredential::where('platform_id', $platform->id)->first();
+        $config = IntegrationCredential::resolveRuntimeConfig($platform->id, $platformCode, $companyId);
 
-        $clientId = $credential?->client_id ?? config("services.{$platformCode}.client_id", 'mock_client');
-        $clientSecret = $credential?->getClientSecret() ?? config("services.{$platformCode}.client_secret", 'mock_secret');
-        $redirectUri = $customRedirectUri ?? ($stateData['redirect_uri'] ?? $credential?->redirect_url ?? url("/api/v1/social/oauth/{$platformCode}/callback"));
+        if (!$config) {
+            throw new Exception("Kredensial OAuth untuk {$platform->name} tidak ditemukan atau belum dikonfigurasi.");
+        }
+
+        $clientId = $config['client_id'];
+        $clientSecret = $config['client_secret'];
+        $redirectUri = $customRedirectUri ?? ($stateData['redirect_uri'] ?? $config['redirect_url']);
 
         // 2. Exchange token according to platform
         $tokenData = match ($platformCode) {
@@ -114,6 +140,8 @@ class OAuthManagerService
             'youtube' => $this->exchangeGoogleToken($clientId, $clientSecret, $redirectUri, $code),
             'tiktok' => $this->exchangeTikTokToken($clientId, $clientSecret, $redirectUri, $code),
             'linkedin' => $this->exchangeLinkedInToken($clientId, $clientSecret, $redirectUri, $code),
+            'x' => $this->exchangeXToken($clientId, $clientSecret, $redirectUri, $code),
+            'pinterest' => $this->exchangePinterestToken($clientId, $clientSecret, $redirectUri, $code),
             default => throw new Exception("Platform {$platformCode} code exchange not supported."),
         };
 
@@ -361,6 +389,82 @@ class OAuthManagerService
             'refresh_token' => $refreshToken,
             'expires_at' => Carbon::now()->addSeconds($expiresIn),
             'scopes' => ['w_organization_social', 'r_organization_social'],
+        ];
+    }
+
+    protected function exchangeXToken(string $clientId, string $clientSecret, string $redirectUri, string $code): array
+    {
+        $res = Http::asForm()
+            ->withBasicAuth($clientId, $clientSecret)
+            ->post('https://api.twitter.com/2/oauth2/token', [
+                'code' => $code,
+                'grant_type' => 'authorization_code',
+                'client_id' => $clientId,
+                'redirect_uri' => $redirectUri,
+                'code_verifier' => 'challenge',
+            ]);
+
+        if (!$res->successful()) {
+            throw new Exception('X OAuth token exchange failed: ' . $res->json('error_description', 'Unknown error'));
+        }
+
+        $accessToken = $res->json('access_token');
+        $refreshToken = $res->json('refresh_token');
+        $expiresIn = $res->json('expires_in') ?? 7200;
+
+        $meRes = Http::withToken($accessToken)->get('https://api.twitter.com/2/users/me', [
+            'user.fields' => 'profile_image_url,username,name',
+        ]);
+        $user = $meRes->json('data') ?? [];
+        if (empty($user['id'])) {
+            throw new Exception('Profil X tidak dapat diambil dari API.');
+        }
+
+        return [
+            'platform_account_id' => $user['id'],
+            'account_name' => $user['name'] ?? ($user['username'] ?? 'X Account'),
+            'username' => $user['username'] ?? null,
+            'profile_picture_url' => $user['profile_image_url'] ?? null,
+            'account_type' => 'profile',
+            'access_token' => $accessToken,
+            'refresh_token' => $refreshToken,
+            'expires_at' => Carbon::now()->addSeconds($expiresIn),
+            'scopes' => ['tweet.read', 'tweet.write', 'offline.access'],
+        ];
+    }
+
+    protected function exchangePinterestToken(string $clientId, string $clientSecret, string $redirectUri, string $code): array
+    {
+        $res = Http::asForm()
+            ->withBasicAuth($clientId, $clientSecret)
+            ->post('https://api.pinterest.com/v5/oauth/token', [
+                'grant_type' => 'authorization_code',
+                'code' => $code,
+                'redirect_uri' => $redirectUri,
+            ]);
+
+        if (!$res->successful()) {
+            throw new Exception('Pinterest OAuth token exchange failed: ' . $res->json('message', 'Unknown error'));
+        }
+
+        $accessToken = $res->json('access_token');
+        $refreshToken = $res->json('refresh_token');
+        $expiresIn = $res->json('expires_in') ?? 2592000;
+
+        $meRes = Http::withToken($accessToken)->get('https://api.pinterest.com/v5/user_account');
+        $user = $meRes->json() ?? [];
+        $username = $user['username'] ?? 'pinterest_user';
+
+        return [
+            'platform_account_id' => $user['id'] ?? $username,
+            'account_name' => $user['business_name'] ?? $username,
+            'username' => $username,
+            'profile_picture_url' => $user['profile_image'] ?? null,
+            'account_type' => 'business',
+            'access_token' => $accessToken,
+            'refresh_token' => $refreshToken,
+            'expires_at' => Carbon::now()->addSeconds($expiresIn),
+            'scopes' => ['boards:read', 'pins:read', 'pins:write'],
         ];
     }
 }

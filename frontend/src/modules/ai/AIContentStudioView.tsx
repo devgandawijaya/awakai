@@ -46,12 +46,14 @@ export const AIContentStudioView: React.FC<AIContentStudioViewProps> = ({ onSend
   const [brands, setBrands] = useState<Brand[]>([]);
   const [selectedBrandId, setSelectedBrandId] = useState<string>('');
   const [models, setModels] = useState<AIModel[]>([]);
-  const [selectedModel, setSelectedModel] = useState<string>('gemini-2.0-flash');
+  const [selectedModel, setSelectedModel] = useState<string>('');
   const [creditBalance, setCreditBalance] = useState<number>(0);
+  const [aiMode, setAiMode] = useState<'byok' | 'platform'>('platform');
+  const [activeAiProvider, setActiveAiProvider] = useState<{ provider_name: string; label: string; default_model_code?: string } | null>(null);
+  const [totalEstimatedCostUsd, setTotalEstimatedCostUsd] = useState<number>(0);
   const [isGenerating, setIsGenerating] = useState<boolean>(false);
   const [copiedIndex, setCopiedIndex] = useState<number | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
-  const [simulatedNotice, setSimulatedNotice] = useState<boolean>(false);
 
   // URL & Video Auto Generator form state
   const [sourceMode, setSourceMode] = useState<'url' | 'video'>('url');
@@ -117,11 +119,16 @@ export const AIContentStudioView: React.FC<AIContentStudioViewProps> = ({ onSend
 
       if (modelRes.data.success && modelRes.data.data.length > 0) {
         setModels(modelRes.data.data);
-        setSelectedModel(modelRes.data.data[0].model_code);
+        const companyDefaultModel = modelRes.data.meta?.company_default_model;
+        setSelectedModel(companyDefaultModel || modelRes.data.data[0].model_code);
       }
 
       if (creditRes.data.success) {
-        setCreditBalance(creditRes.data.data.credit_balance);
+        const c = creditRes.data.data;
+        setCreditBalance(c.credit_balance ?? 0);
+        setAiMode(c.mode === 'byok' ? 'byok' : 'platform');
+        setActiveAiProvider(c.active_provider || null);
+        setTotalEstimatedCostUsd(Number(c.total_estimated_cost_usd ?? 0));
       }
     } catch (err) {
       console.error('Failed fetching AI initial data', err);
@@ -172,20 +179,27 @@ export const AIContentStudioView: React.FC<AIContentStudioViewProps> = ({ onSend
       title: title || 'Kampanye AI Multi-Platform',
       masterCaption: fallbackSummary || firstCaption,
       masterHashtags: Array.from(collectedTags).join(', '),
-      selectedPlatforms: selectedPlatforms.length > 0 ? selectedPlatforms : ['instagram', 'facebook', 'youtube', 'tiktok', 'linkedin', 'telegram'],
+      selectedPlatforms: selectedPlatforms.length > 0 ? selectedPlatforms : ['instagram', 'facebook', 'youtube', 'tiktok', 'linkedin', 'telegram', 'x', 'pinterest'],
       variantCaptions,
       variantHashtags,
     });
   };
 
-  const syncCreditState = (remaining?: number, simulated?: boolean) => {
+  const syncCreditState = (remaining?: number, _unused?: boolean) => {
     if (typeof remaining === 'number') {
       setCreditBalance(remaining);
       if (quota) {
         setQuota({ ...quota, ai_credit_balance: remaining });
       }
     }
-    setSimulatedNotice(Boolean(simulated));
+    api.get('/ai/credits').then((res) => {
+      if (res.data?.success) {
+        const c = res.data.data;
+        setAiMode(c.mode === 'byok' ? 'byok' : 'platform');
+        setActiveAiProvider(c.active_provider || null);
+        setTotalEstimatedCostUsd(Number(c.total_estimated_cost_usd ?? 0));
+      }
+    }).catch(() => {});
   };
 
   const requireBrandSelected = (): boolean => {
@@ -202,7 +216,6 @@ export const AIContentStudioView: React.FC<AIContentStudioViewProps> = ({ onSend
 
     setIsGenerating(true);
     setErrorMsg(null);
-    setSimulatedNotice(false);
 
     try {
       const res = await api.post('/ai/generate/caption', {
@@ -231,7 +244,6 @@ export const AIContentStudioView: React.FC<AIContentStudioViewProps> = ({ onSend
 
     setIsGenerating(true);
     setErrorMsg(null);
-    setSimulatedNotice(false);
 
     try {
       const res = await api.post('/ai/generate/hashtags', {
@@ -258,7 +270,6 @@ export const AIContentStudioView: React.FC<AIContentStudioViewProps> = ({ onSend
 
     setIsGenerating(true);
     setErrorMsg(null);
-    setSimulatedNotice(false);
 
     try {
       const res = await api.post('/ai/generate/ideas', {
@@ -285,7 +296,6 @@ export const AIContentStudioView: React.FC<AIContentStudioViewProps> = ({ onSend
 
     setIsGenerating(true);
     setErrorMsg(null);
-    setSimulatedNotice(false);
 
     try {
       const res = await api.post('/ai/generate/script', {
@@ -313,7 +323,6 @@ export const AIContentStudioView: React.FC<AIContentStudioViewProps> = ({ onSend
 
     setIsGenerating(true);
     setErrorMsg(null);
-    setSimulatedNotice(false);
 
     try {
       const res = await api.post('/ai/generate/repurpose', {
@@ -339,7 +348,6 @@ export const AIContentStudioView: React.FC<AIContentStudioViewProps> = ({ onSend
 
     setIsGenerating(true);
     setErrorMsg(null);
-    setSimulatedNotice(false);
 
     try {
       const res = await api.post('/ai/generate/rewrite', {
@@ -367,7 +375,6 @@ export const AIContentStudioView: React.FC<AIContentStudioViewProps> = ({ onSend
 
     setIsGenerating(true);
     setErrorMsg(null);
-    setSimulatedNotice(false);
 
     try {
       const res = await api.post('/ai/generate/image-prompt', {
@@ -396,7 +403,6 @@ export const AIContentStudioView: React.FC<AIContentStudioViewProps> = ({ onSend
 
     setIsGenerating(true);
     setErrorMsg(null);
-    setSimulatedNotice(false);
     setAutoGenResult(null);
 
     try {
@@ -423,7 +429,6 @@ export const AIContentStudioView: React.FC<AIContentStudioViewProps> = ({ onSend
 
     setIsGenerating(true);
     setErrorMsg(null);
-    setSimulatedNotice(false);
     setAutoGenResult(null);
 
     try {
@@ -466,12 +471,25 @@ export const AIContentStudioView: React.FC<AIContentStudioViewProps> = ({ onSend
         </div>
 
         <div className="flex flex-wrap items-center gap-3">
-          {/* Credit Balance Badge */}
-          <div className="flex items-center gap-2 px-3.5 py-2 rounded-xl bg-amber-50 border border-amber-200 text-amber-900">
-            <Coins className="w-4 h-4 text-amber-600" />
+          {/* AI Credit / Active Company Provider Badge */}
+          <div className="flex items-center gap-2 px-3.5 py-2 rounded-xl bg-green-50 border border-green-200 text-green-900">
+            <Coins className="w-4 h-4 text-green-600" />
             <div className="text-xs">
-              <span className="text-amber-700 block text-[10px] font-bold uppercase">Kredit AI:</span>
-              <span className="font-extrabold text-sm">{creditBalance.toLocaleString('id-ID')}</span>
+              {aiMode === 'byok' && activeAiProvider ? (
+                <>
+                  <span className="text-green-700 block text-[10px] font-bold uppercase">
+                    AI Perusahaan (BYOK):
+                  </span>
+                  <span className="font-extrabold text-sm">
+                    {activeAiProvider.label || activeAiProvider.provider_name} • ${totalEstimatedCostUsd.toFixed(4)}
+                  </span>
+                </>
+              ) : (
+                <>
+                  <span className="text-green-700 block text-[10px] font-bold uppercase">Kredit AI Platform:</span>
+                  <span className="font-extrabold text-sm">{creditBalance.toLocaleString('id-ID')}</span>
+                </>
+              )}
             </div>
           </div>
 
@@ -505,15 +523,6 @@ export const AIContentStudioView: React.FC<AIContentStudioViewProps> = ({ onSend
         <div className="p-4 rounded-xl bg-red-50 border border-red-200 text-red-700 text-xs flex items-center justify-between">
           <span>{errorMsg}</span>
           <button onClick={() => setErrorMsg(null)} className="font-bold underline ml-2">Tutup</button>
-        </div>
-      )}
-
-      {simulatedNotice && (
-        <div className="p-3.5 rounded-xl bg-amber-50 border border-amber-200 text-amber-800 text-xs flex items-center justify-between">
-          <span>
-            Mode Simulasi AI aktif — kunci API provider (Gemini/OpenAI) belum dikonfigurasi, sehingga kredit AI workspace Anda tidak dipotong. Atur API Key di menu Pengaturan untuk respons live AI.
-          </span>
-          <button onClick={() => setSimulatedNotice(false)} className="font-bold underline ml-2 shrink-0">Tutup</button>
         </div>
       )}
 
@@ -797,9 +806,9 @@ export const AIContentStudioView: React.FC<AIContentStudioViewProps> = ({ onSend
                       </p>
                     </div>
 
-                    <div className="p-3 rounded-xl bg-purple-50/60 border border-purple-200">
-                      <span className="font-bold text-purple-900 block mb-1">High Volume</span>
-                      <p className="font-mono text-[11px] text-purple-800">
+                    <div className="p-3 rounded-xl bg-emerald-50/60 border border-emerald-200">
+                      <span className="font-bold text-emerald-900 block mb-1">High Volume</span>
+                      <p className="font-mono text-[11px] text-emerald-800">
                         {(hashtagResults.categories.popular || []).join(' ')}
                       </p>
                     </div>
@@ -1348,7 +1357,7 @@ export const AIContentStudioView: React.FC<AIContentStudioViewProps> = ({ onSend
                   <Globe className="w-5 h-5 text-brand-600" />
                   Sumber Konten Otomatis
                 </h3>
-                <span className="text-[10px] font-bold uppercase tracking-wider text-purple-600 bg-purple-50 px-2 py-0.5 rounded-full border border-purple-200">
+                <span className="text-[10px] font-bold uppercase tracking-wider text-emerald-600 bg-emerald-50 px-2 py-0.5 rounded-full border border-emerald-200">
                   Multimodal AI
                 </span>
               </div>
@@ -1477,12 +1486,12 @@ export const AIContentStudioView: React.FC<AIContentStudioViewProps> = ({ onSend
             </div>
 
             {/* Explanatory banner */}
-            <div className="p-4 rounded-2xl bg-purple-50/50 border border-purple-100 text-[11px] text-purple-900 space-y-1.5">
-              <div className="font-bold flex items-center gap-1.5 text-purple-800">
+            <div className="p-4 rounded-2xl bg-emerald-50/50 border border-emerald-100 text-[11px] text-emerald-900 space-y-1.5">
+              <div className="font-bold flex items-center gap-1.5 text-emerald-800">
                 <Sparkles className="w-3.5 h-3.5" />
                 <span>Otomatisasi Multi-Format 1-Klik</span>
               </div>
-              <p className="text-purple-700 leading-relaxed">
+              <p className="text-emerald-700 leading-relaxed">
                 Anda hanya perlu memasukkan link atau mengunggah video. AI akan menyusun sekaligus postingan untuk <strong>seluruh 6 platform</strong>: <strong>Instagram</strong>, <strong>Facebook</strong>, <strong>YouTube</strong>, <strong>TikTok</strong>, <strong>LinkedIn</strong>, dan <strong>Telegram</strong> lengkap dengan hook dan tagar.
               </p>
             </div>

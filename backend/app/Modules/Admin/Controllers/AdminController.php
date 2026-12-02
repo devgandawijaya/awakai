@@ -201,4 +201,26 @@ class AdminController
         $section = $this->cmsService->updateSection($key, $request->all());
         return ApiResponse::success($section, "Section CMS [{$key}] berhasil diperbarui.");
     }
+
+    /**
+     * Platform-wide audit logs across tenants.
+     */
+    public function auditLogs(Request $request): JsonResponse
+    {
+        return ApiResponse::paginate(
+            $this->adminService->getGlobalAuditLogs($request->all()),
+            'Log audit global berhasil dimuat.'
+        );
+    }
+
+    /**
+     * Platform-wide queue and publishing job monitoring.
+     */
+    public function queueJobs(Request $request): JsonResponse
+    {
+        return ApiResponse::paginate(
+            $this->adminService->getGlobalQueueJobs($request->all()),
+            'Daftar antrean pekerjaan global berhasil dimuat.'
+        );
+    }
 }

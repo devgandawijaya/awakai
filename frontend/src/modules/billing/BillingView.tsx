@@ -279,7 +279,7 @@ export const BillingView: React.FC = () => {
 
       {/* Section 1: Current Plan & Quota Utilization Banner */}
       {subscriptionData && (
-        <div className="bg-gradient-to-br from-navy-900 via-navy-950 to-indigo-950 text-white rounded-3xl p-6 sm:p-8 shadow-xl relative overflow-hidden">
+        <div className="bg-gradient-to-br from-brand-950 via-brand-900 to-emerald-900 text-white rounded-3xl p-6 sm:p-8 shadow-xl relative overflow-hidden">
           <div className="absolute right-0 top-0 translate-x-12 -translate-y-12 w-64 h-64 bg-brand-500/10 rounded-full blur-3xl pointer-events-none" />
 
           <div className="flex flex-col md:flex-row md:items-center justify-between gap-6 pb-6 border-b border-white/10">
@@ -374,7 +374,7 @@ export const BillingView: React.FC = () => {
               </div>
               <div className="w-full bg-white/10 h-1.5 rounded-full mt-2 overflow-hidden">
                 <div
-                  className={`h-full rounded-full ${subscriptionData.quotas.team_members.percentage >= 100 ? 'bg-rose-500' : subscriptionData.quotas.team_members.percentage >= 80 ? 'bg-amber-400' : 'bg-indigo-400'}`}
+                  className={`h-full rounded-full ${subscriptionData.quotas.team_members.percentage >= 100 ? 'bg-rose-500' : subscriptionData.quotas.team_members.percentage >= 80 ? 'bg-amber-400' : 'bg-brand-400'}`}
                   style={{ width: `${subscriptionData.quotas.team_members.percentage}%` }}
                 />
               </div>
@@ -404,7 +404,7 @@ export const BillingView: React.FC = () => {
               </div>
               <div className="w-full bg-white/10 h-1.5 rounded-full mt-2 overflow-hidden">
                 <div
-                  className={`h-full rounded-full ${subscriptionData.quotas.storage.percentage >= 100 ? 'bg-rose-500' : subscriptionData.quotas.storage.percentage >= 80 ? 'bg-amber-400' : 'bg-violet-400'}`}
+                  className={`h-full rounded-full ${subscriptionData.quotas.storage.percentage >= 100 ? 'bg-rose-500' : subscriptionData.quotas.storage.percentage >= 80 ? 'bg-amber-400' : 'bg-teal-400'}`}
                   style={{ width: `${subscriptionData.quotas.storage.percentage}%` }}
                 />
               </div>
@@ -482,7 +482,7 @@ export const BillingView: React.FC = () => {
                 }`}
               >
                 {isPopular && (
-                  <div className="absolute -top-3 left-1/2 -translate-x-1/2 px-3 py-1 rounded-full bg-gradient-to-r from-brand-600 to-indigo-600 text-white text-[10px] font-black uppercase tracking-wider shadow-md">
+                  <div className="absolute -top-3 left-1/2 -translate-x-1/2 px-3 py-1 rounded-full bg-gradient-to-r from-brand-600 to-brand-600 text-white text-[10px] font-black uppercase tracking-wider shadow-md">
                     Paling Populer
                   </div>
                 )}

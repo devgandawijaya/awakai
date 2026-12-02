@@ -17,11 +17,24 @@ class BrandService
     ) {}
 
     /**
-     * Dapatkan daftar seluruh brand milik perusahaan aktif.
+     * Dapatkan daftar seluruh brand milik perusahaan aktif (mendukung pencarian nama/slug/voice).
      */
-    public function getBrands(string $companyId)
+    public function getBrands(string $companyId, ?string $search = null)
     {
-        return Brand::with('guidelines')->orderBy('created_at', 'desc')->get();
+        $query = Brand::where('company_id', $companyId)
+            ->with('guidelines')
+            ->orderBy('created_at', 'desc');
+
+        if (!empty(trim((string) $search))) {
+            $term = '%' . mb_strtolower(trim((string) $search)) . '%';
+            $query->where(function ($q) use ($term) {
+                $q->whereRaw('LOWER(name) LIKE ?', [$term])
+                    ->orWhereRaw('LOWER(slug) LIKE ?', [$term])
+                    ->orWhereRaw("LOWER(COALESCE(brand_voice, '')) LIKE ?", [$term]);
+            });
+        }
+
+        return $query->get();
     }
 
     /**
@@ -86,10 +99,14 @@ class BrandService
     /**
      * Perbarui data brand dan guidelines.
      */
-    public function updateBrand(string $brandId, array $data): Brand
+    public function updateBrand(string $brandId, array $data, ?string $companyId = null): Brand
     {
-        return DB::transaction(function () use ($brandId, $data) {
-            $brand = Brand::findOrFail($brandId);
+        return DB::transaction(function () use ($brandId, $data, $companyId) {
+            $query = Brand::query();
+            if ($companyId) {
+                $query->where('company_id', $companyId);
+            }
+            $brand = $query->findOrFail($brandId);
             $brandData = collect($data)->except(['guidelines', 'company_id', 'slug'])->toArray();
 
             if (!empty($brandData['name']) && $brandData['name'] !== $brand->name) {

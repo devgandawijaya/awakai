@@ -181,8 +181,8 @@ export const TeamManagementView: React.FC = () => {
     switch (roleName) {
       case 'company_owner':
         return (
-          <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-bold bg-purple-100 text-purple-700 border border-purple-200">
-            <Crown className="w-3 h-3 text-purple-600" />
+          <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-bold bg-emerald-100 text-emerald-700 border border-emerald-200">
+            <Crown className="w-3 h-3 text-emerald-600" />
             <span>{roleDisplay}</span>
           </span>
         );
@@ -208,7 +208,7 @@ export const TeamManagementView: React.FC = () => {
         );
       case 'publisher':
         return (
-          <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-bold bg-violet-100 text-violet-700 border border-violet-200">
+          <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-bold bg-teal-100 text-teal-700 border border-teal-200">
             <span>{roleDisplay}</span>
           </span>
         );

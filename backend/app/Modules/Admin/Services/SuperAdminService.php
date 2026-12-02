@@ -167,7 +167,11 @@ class SuperAdminService
             'queue:publish-tiktok',
             'queue:publish-linkedin',
             'queue:publish-telegram',
+            'queue:publish-x',
+            'queue:publish-pinterest',
             'queue:media-processing',
+            'queue:media-clipping',
+            'queue:ai-automation',
         ];
 
         $pendingJobsCount = PublishingJob::whereIn('status', ['queued', 'processing'])->count();
@@ -208,13 +212,14 @@ class SuperAdminService
         $platform = SocialPlatform::where('code', $platformCode)->firstOrFail();
 
         return IntegrationCredential::updateOrCreate(
-            ['platform_id' => $platform->id],
+            ['company_id' => null, 'platform_id' => $platform->id],
             [
                 'client_id' => $data['client_id'],
                 'encrypted_client_secret' => Crypt::encryptString($data['client_secret']),
                 'app_id' => $data['app_id'] ?? null,
                 'redirect_url' => $data['redirect_uri'] ?? url("/api/v1/social/oauth/{$platformCode}/callback"),
                 'environment' => $data['environment'] ?? 'production',
+                'is_active' => true,
             ]
         );
     }
@@ -227,14 +232,23 @@ class SuperAdminService
         $providers = AiProvider::with('models')->get();
 
         return $providers->map(function ($p) {
-            $key = $p->getApiKey() ?: (strtolower($p->name) === 'openai' ? env('OPENAI_API_KEY') : env('GEMINI_API_KEY'));
+            $nameLower = strtolower($p->name);
+            $key = $p->getApiKey() ?: match ($nameLower) {
+                'openai' => env('OPENAI_API_KEY'),
+                'anthropic' => env('ANTHROPIC_API_KEY'),
+                default => env('GEMINI_API_KEY'),
+            };
             $hasKey = !empty($key) && !str_contains($key, 'mock') && !str_contains($key, 'demo');
             $maskedKey = $hasKey ? substr($key, 0, 7) . '...' . substr($key, -4) : null;
 
             return [
                 'id' => $p->id,
                 'name' => $p->name,
-                'display_name' => strtolower($p->name) === 'openai' ? 'OpenAI GPT-4o' : 'Google Gemini AI',
+                'display_name' => match ($nameLower) {
+                    'openai' => 'OpenAI GPT-4o',
+                    'anthropic' => 'Anthropic Claude AI',
+                    default => 'Google Gemini AI',
+                },
                 'api_base_url' => $p->api_base_url,
                 'is_active' => (bool) $p->is_active,
                 'has_api_key' => $hasKey,
@@ -281,5 +295,40 @@ class SuperAdminService
         }
 
         return $provider->load('models');
+    }
+
+    /**
+     * Global platform audit logs across all tenants for Super Admin inspection.
+     */
+    public function getGlobalAuditLogs(array $filters): LengthAwarePaginator
+    {
+        $query = \App\Modules\Company\Models\AuditLog::query()
+            ->with(['company:id,name', 'actor:id,name,email'])
+            ->orderByDesc('created_at');
+
+        if (!empty($filters['company_id'])) {
+            $query->where('company_id', $filters['company_id']);
+        }
+        if (!empty($filters['action'])) {
+            $query->where('action', 'like', '%' . $filters['action'] . '%');
+        }
+
+        return $query->paginate((int) ($filters['per_page'] ?? 25));
+    }
+
+    /**
+     * Global queue & publishing jobs monitor across tenants.
+     */
+    public function getGlobalQueueJobs(array $filters): LengthAwarePaginator
+    {
+        $query = PublishingJob::withoutGlobalScopes()
+            ->with(['company:id,name', 'socialAccount:id,account_name,platform_id', 'post:id,title'])
+            ->orderByDesc('created_at');
+
+        if (!empty($filters['status'])) {
+            $query->where('status', $filters['status']);
+        }
+
+        return $query->paginate((int) ($filters['per_page'] ?? 25));
     }
 }

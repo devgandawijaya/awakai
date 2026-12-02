@@ -24,9 +24,10 @@ class GenerateScriptRequest extends FormRequest
             ],
             'core_message' => 'required|string|min:3|max:1000',
             'target_duration_seconds' => 'nullable|integer|in:15,30,60,90,120',
-            'platform' => 'nullable|string|in:instagram,facebook,youtube,tiktok,linkedin,telegram',
+            'platform' => 'nullable|string|in:instagram,facebook,youtube,tiktok,linkedin,telegram,x,pinterest',
             'language' => 'nullable|string|max:10',
             'model' => 'nullable|string|max:64',
+            'agent_id' => 'nullable|uuid',
         ];
     }
 }

@@ -1,9 +1,10 @@
 import React, { useState, useEffect } from 'react';
-import { Plus, Tag, Palette, MessageSquare, Loader2, Trash2, Edit2, AlertCircle, CheckCircle2 } from 'lucide-react';
+import { Plus, Tag, Palette, MessageSquare, Loader2, Trash2, Edit2, AlertCircle, CheckCircle2, Search } from 'lucide-react';
 import api from '../../services/api';
 
 export const BrandManagementView: React.FC = () => {
   const [brands, setBrands] = useState<any[]>([]);
+  const [searchQuery, setSearchQuery] = useState('');
   const [isLoading, setIsLoading] = useState(true);
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [editingBrandId, setEditingBrandId] = useState<string | null>(null);
@@ -12,16 +13,20 @@ export const BrandManagementView: React.FC = () => {
   // Form states
   const [name, setName] = useState('');
   const [brandVoice, setBrandVoice] = useState('');
-  const [primaryColor, setPrimaryColor] = useState('#4F46E5');
+  const [primaryColor, setPrimaryColor] = useState('#16A34A');
   const [targetAudience, setTargetAudience] = useState('');
   const [writingRules, setWritingRules] = useState('');
   const [prohibitedWords, setProhibitedWords] = useState('');
   const [defaultHashtags, setDefaultHashtags] = useState('#BrandUpdate, #Trending');
   const [isSubmitting, setIsSubmitting] = useState(false);
 
-  const fetchBrands = async () => {
+  const fetchBrands = async (search = searchQuery) => {
     try {
-      const res = await api.get('/brands');
+      const params: Record<string, string> = {};
+      if (search.trim()) {
+        params.search = search.trim();
+      }
+      const res = await api.get('/brands', { params });
       if (res.data.success) {
         setBrands(res.data.data);
       }
@@ -33,14 +38,17 @@ export const BrandManagementView: React.FC = () => {
   };
 
   useEffect(() => {
-    fetchBrands();
-  }, []);
+    const timer = setTimeout(() => {
+      fetchBrands(searchQuery);
+    }, 250);
+    return () => clearTimeout(timer);
+  }, [searchQuery]);
 
   const resetForm = () => {
     setEditingBrandId(null);
     setName('');
     setBrandVoice('');
-    setPrimaryColor('#4F46E5');
+    setPrimaryColor('#16A34A');
     setTargetAudience('');
     setWritingRules('');
     setProhibitedWords('');
@@ -56,7 +64,7 @@ export const BrandManagementView: React.FC = () => {
     setEditingBrandId(brand.id);
     setName(brand.name || '');
     setBrandVoice(brand.brand_voice || '');
-    setPrimaryColor(brand.brand_colors?.[0]?.hex || '#4F46E5');
+    setPrimaryColor(brand.brand_colors?.[0]?.hex || '#16A34A');
     setTargetAudience(brand.guidelines?.target_audience || '');
     setWritingRules(brand.guidelines?.writing_rules || '');
     setProhibitedWords((brand.guidelines?.prohibited_words || []).join(', '));
@@ -140,13 +148,25 @@ export const BrandManagementView: React.FC = () => {
             Kelola identitas brand, palet warna, dan brand voice yang menjadi acuan otomatis bagi AI Content Studio.
           </p>
         </div>
-        <button
-          onClick={openCreateModal}
-          className="px-4 py-2.5 rounded-xl gradient-ai-bg text-white text-xs font-bold shadow-md shadow-brand-500/20 hover:opacity-95 transition-all flex items-center space-x-2"
-        >
-          <Plus className="w-4 h-4" />
-          <span>Tambah Brand Baru</span>
-        </button>
+        <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-3 w-full sm:w-auto">
+          <div className="relative">
+            <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+            <input
+              type="text"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              placeholder="Cari nama atau tone brand..."
+              className="w-full sm:w-60 pl-9 pr-3 py-2 bg-slate-50 border border-slate-300 rounded-xl text-xs focus:outline-none focus:ring-2 focus:ring-brand-500"
+            />
+          </div>
+          <button
+            onClick={openCreateModal}
+            className="px-4 py-2.5 rounded-xl gradient-ai-bg text-white text-xs font-bold shadow-md shadow-brand-500/20 hover:opacity-95 transition-all flex items-center justify-center space-x-2"
+          >
+            <Plus className="w-4 h-4" />
+            <span>Tambah Brand Baru</span>
+          </button>
+        </div>
       </div>
 
       {feedback && (
@@ -180,7 +200,7 @@ export const BrandManagementView: React.FC = () => {
                   <div className="flex items-center space-x-3">
                     <div
                       className="w-10 h-10 rounded-xl flex items-center justify-center text-white font-extrabold text-sm shadow-sm"
-                      style={{ backgroundColor: brand.brand_colors?.[0]?.hex || '#4F46E5' }}
+                      style={{ backgroundColor: brand.brand_colors?.[0]?.hex || '#16A34A' }}
                     >
                       {brand.name.substring(0, 2).toUpperCase()}
                     </div>
@@ -232,7 +252,7 @@ export const BrandManagementView: React.FC = () => {
               <div className="mt-6 pt-4 border-t border-slate-100 flex items-center justify-between text-xs text-slate-500">
                 <span className="flex items-center space-x-1.5">
                   <Palette className="w-3.5 h-3.5 text-slate-400" />
-                  <span className="font-mono">{brand.brand_colors?.[0]?.hex || '#4F46E5'}</span>
+                  <span className="font-mono">{brand.brand_colors?.[0]?.hex || '#16A34A'}</span>
                 </span>
                 <span className="text-[11px] text-emerald-600 font-bold bg-emerald-50 px-2 py-0.5 rounded">
                   AI Context Ready

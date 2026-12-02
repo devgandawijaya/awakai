@@ -737,7 +737,7 @@ export const WorkspaceSettingsView: React.FC = () => {
           <div className="flex items-start justify-between gap-4 pb-5 border-b border-slate-100">
             <div>
               <div className="flex items-center space-x-2">
-                <div className="w-8 h-8 rounded-xl bg-purple-50 text-purple-600 flex items-center justify-center font-bold">
+                <div className="w-8 h-8 rounded-xl bg-emerald-50 text-emerald-600 flex items-center justify-center font-bold">
                   <Key className="w-4 h-4" />
                 </div>
                 <h3 className="text-base font-bold text-navy-900">Custom AI Key (Bring Your Own Key)</h3>
@@ -746,7 +746,7 @@ export const WorkspaceSettingsView: React.FC = () => {
                 Gunakan API Key Google Gemini atau OpenAI milik perusahaan Anda sendiri. Ketika aktif, seluruh pembuatan konten AI di workspace ini akan menggunakan kuota API Anda sendiri dan <span className="font-bold text-emerald-600">bebas pemotongan kredit platform (0 Kredit)</span>.
               </p>
             </div>
-            <span className="shrink-0 px-2.5 py-1 rounded-full text-[10px] font-bold bg-purple-50 text-purple-700 border border-purple-200">
+            <span className="shrink-0 px-2.5 py-1 rounded-full text-[10px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
               Multi-Tenant Isolated
             </span>
           </div>

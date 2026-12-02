@@ -113,6 +113,17 @@ class QuotaEnforcementService
         return ($usage->used_storage_bytes + $bytes) <= $plan->storage_limit_bytes;
     }
 
+    public function hasQuotaAvailable(string $companyId, string $resource): bool
+    {
+        return match ($resource) {
+            'brands' => $this->canCreateBrand($companyId),
+            'social_accounts' => $this->canConnectSocialAccount($companyId),
+            'team_members' => $this->canAddTeamMember($companyId),
+            'posts', 'monthly_posts' => $this->canPublishPost($companyId),
+            default => true,
+        };
+    }
+
     /**
      * Hitung persentase pemakaian kuota dan picu notifikasi peringatan jika mencapai 80% atau 100%.
      */

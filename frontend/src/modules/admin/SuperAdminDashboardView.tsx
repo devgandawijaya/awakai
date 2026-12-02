@@ -384,7 +384,7 @@ export const SuperAdminDashboardView: React.FC = () => {
   return (
     <div className="space-y-6 max-w-7xl mx-auto pb-16">
       {/* Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 bg-gradient-to-r from-navy-950 via-slate-900 to-indigo-950 p-6 rounded-3xl text-white shadow-xl border border-slate-800">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 bg-gradient-to-r from-brand-950 via-brand-900 to-emerald-900 p-6 rounded-3xl text-white shadow-xl border border-slate-800">
         <div>
           <div className="flex items-center gap-2.5">
             <div className="w-8 h-8 rounded-xl bg-brand-500/20 text-brand-400 flex items-center justify-center border border-brand-500/30">
@@ -466,7 +466,7 @@ export const SuperAdminDashboardView: React.FC = () => {
               <span className="text-xs font-semibold text-slate-400 block">Total Tenant Perusahaan</span>
               <div className="text-2xl font-black text-navy-900 mt-2 flex items-center justify-between">
                 <span>{kpis.total_tenants.toLocaleString('id-ID')}</span>
-                <Building2 className="w-6 h-6 text-indigo-500 bg-indigo-50 p-1 rounded-lg" />
+                <Building2 className="w-6 h-6 text-brand-500 bg-brand-50 p-1 rounded-lg" />
               </div>
               <span className="text-[11px] text-emerald-600 font-bold mt-1 block">+{kpis.growth_rate}% bulan ini</span>
             </div>
@@ -493,7 +493,7 @@ export const SuperAdminDashboardView: React.FC = () => {
               <span className="text-xs font-semibold text-slate-400 block">Total Pengguna Terdaftar</span>
               <div className="text-2xl font-black text-navy-900 mt-2 flex items-center justify-between">
                 <span>{kpis.total_users.toLocaleString('id-ID')}</span>
-                <Users className="w-6 h-6 text-violet-500 bg-violet-50 p-1 rounded-lg" />
+                <Users className="w-6 h-6 text-teal-500 bg-teal-50 p-1 rounded-lg" />
               </div>
               <span className="text-[11px] text-slate-400 font-medium mt-1 block">
                 AI Credits: {kpis.total_ai_credits_used.toLocaleString('id-ID')} • Tiket Terbuka: {kpis.pending_tickets}
@@ -586,7 +586,7 @@ export const SuperAdminDashboardView: React.FC = () => {
           <div className="bg-white p-5 rounded-2xl border border-slate-200 shadow-sm space-y-3">
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-2">
-                <Server className="w-5 h-5 text-indigo-600" />
+                <Server className="w-5 h-5 text-brand-600" />
                 <h4 className="font-bold text-navy-900 text-sm">PostgreSQL Database</h4>
               </div>
               <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
@@ -668,7 +668,7 @@ export const SuperAdminDashboardView: React.FC = () => {
           <div className="bg-white p-6 rounded-2xl border border-slate-200 shadow-sm space-y-5">
             <div>
               <div className="flex items-center gap-2">
-                <Sparkles className="w-5 h-5 text-indigo-600" />
+                <Sparkles className="w-5 h-5 text-brand-600" />
                 <h3 className="text-base font-bold text-navy-900">Master AI Providers & API Keys</h3>
               </div>
               <p className="text-xs text-slate-500 mt-1">
@@ -737,7 +737,7 @@ export const SuperAdminDashboardView: React.FC = () => {
               <button
                 type="submit"
                 disabled={actionLoading || !aiApiKey}
-                className="w-full px-5 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 disabled:opacity-50 text-white font-bold text-xs shadow-md transition-all flex items-center justify-center gap-2"
+                className="w-full px-5 py-2.5 rounded-xl bg-brand-600 hover:bg-brand-700 disabled:opacity-50 text-white font-bold text-xs shadow-md transition-all flex items-center justify-center gap-2"
               >
                 <Key className="w-3.5 h-3.5" />
                 <span>Simpan & Enkripsi Master AI Key</span>

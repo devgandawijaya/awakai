@@ -57,6 +57,8 @@ export const ContentComposerView: React.FC<ContentComposerViewProps> = ({
     facebook: '',
     youtube: '',
     telegram: '',
+    x: '',
+    pinterest: '',
   });
   const [variantHashtags, setVariantHashtags] = useState<Record<string, string>>({
     instagram: '',
@@ -65,6 +67,8 @@ export const ContentComposerView: React.FC<ContentComposerViewProps> = ({
     facebook: '',
     youtube: '',
     telegram: '',
+    x: '',
+    pinterest: '',
   });
   const [firstComment, setFirstComment] = useState('');
 
@@ -116,6 +120,8 @@ export const ContentComposerView: React.FC<ContentComposerViewProps> = ({
       facebook: '',
       youtube: '',
       telegram: '',
+      x: '',
+      pinterest: '',
     };
     const nextVariantHashtags: Record<string, string> = {
       instagram: '',
@@ -124,6 +130,8 @@ export const ContentComposerView: React.FC<ContentComposerViewProps> = ({
       facebook: '',
       youtube: '',
       telegram: '',
+      x: '',
+      pinterest: '',
     };
     const nextPlatforms: string[] = [];
     let loadedFirstComment = '';
@@ -557,6 +565,8 @@ export const ContentComposerView: React.FC<ContentComposerViewProps> = ({
                 { code: 'youtube', label: 'YouTube', icon: Youtube, color: 'text-red-600' },
                 { code: 'facebook', label: 'Facebook', icon: Facebook, color: 'text-blue-600' },
                 { code: 'telegram', label: 'Telegram', icon: Send, color: 'text-sky-500' },
+                { code: 'x', label: 'X', icon: MessageSquare, color: 'text-slate-900' },
+                { code: 'pinterest', label: 'Pinterest', icon: Bookmark, color: 'text-rose-600' },
               ].map((plat) => {
                 const Icon = plat.icon;
                 const isSelected = selectedPlatforms.includes(plat.code);
@@ -813,10 +823,10 @@ export const ContentComposerView: React.FC<ContentComposerViewProps> = ({
       <div className="lg:col-span-5 space-y-4">
         <div className="bg-white p-4 rounded-2xl border border-slate-200 shadow-sm space-y-2">
           <span className="text-xs font-bold text-slate-600 uppercase tracking-wider block">
-            Live Preview Platform (6 Sosmed)
+            Live Preview Platform (8 Sosmed)
           </span>
           <div className="flex flex-wrap items-center gap-1.5">
-            {['instagram', 'facebook', 'youtube', 'tiktok', 'linkedin', 'telegram'].map((plat) => (
+            {['instagram', 'facebook', 'youtube', 'tiktok', 'linkedin', 'telegram', 'x', 'pinterest'].map((plat) => (
               <button
                 key={plat}
                 onClick={() => setActivePreviewPlatform(plat)}
@@ -1026,6 +1036,49 @@ export const ContentComposerView: React.FC<ContentComposerViewProps> = ({
                       {variantCaptions['telegram'] || masterCaption || 'Pesan siaran Telegram...'}
                     </p>
                     <div className="text-sky-600 font-semibold">{activeHashtags}</div>
+                  </div>
+                </div>
+              )}
+
+              {/* X (Twitter) Simulator */}
+              {activePreviewPlatform === 'x' && (
+                <div className="p-4 bg-white space-y-3 text-slate-900 text-xs">
+                  <div className="flex items-start gap-2.5">
+                    <div className="w-9 h-9 rounded-full bg-slate-900 text-white font-bold flex items-center justify-center shrink-0">
+                      {brandInitials}
+                    </div>
+                    <div className="flex-1 space-y-2">
+                      <div className="font-bold text-slate-900">
+                        {brandName} <span className="font-normal text-slate-500">@{brandSlug}</span>
+                      </div>
+                      <p className="leading-relaxed whitespace-pre-line">
+                        {variantCaptions['x'] || masterCaption || 'Postingan singkat X (maks. 280 karakter)...'}
+                      </p>
+                      <div className="text-brand-600 font-semibold">{activeHashtags}</div>
+                      {firstAsset && (
+                        <div className="rounded-2xl overflow-hidden border border-slate-200 aspect-video">
+                          {renderPreviewMedia('w-full h-full object-cover')}
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                </div>
+              )}
+
+              {/* Pinterest Pin Simulator */}
+              {activePreviewPlatform === 'pinterest' && (
+                <div className="p-4 bg-rose-50/40 space-y-2 text-slate-900 text-xs">
+                  <div className="bg-white rounded-2xl overflow-hidden border border-slate-200 shadow-sm">
+                    <div className="aspect-[2/3] bg-slate-100 flex items-center justify-center">
+                      {firstAsset ? renderPreviewMedia('w-full h-full object-cover') : <span className="text-slate-400">Pin Visual (2:3)</span>}
+                    </div>
+                    <div className="p-3 space-y-1">
+                      <div className="font-bold text-sm text-slate-900">{title || 'Judul Pin Pinterest'}</div>
+                      <p className="text-slate-600 line-clamp-3">
+                        {variantCaptions['pinterest'] || masterCaption || 'Deskripsi Pin SEO untuk Pinterest...'}
+                      </p>
+                      <div className="text-brand-700 font-semibold">{activeHashtags}</div>
+                    </div>
                   </div>
                 </div>
               )}
