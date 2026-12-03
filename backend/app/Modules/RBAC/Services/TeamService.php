@@ -2,6 +2,7 @@
 
 namespace App\Modules\RBAC\Services;
 
+use App\Mail\TeamInvitationMail;
 use App\Modules\Auth\Models\User;
 use App\Modules\Billing\Services\QuotaEnforcementService;
 use App\Modules\Company\Models\Company;
@@ -13,6 +14,8 @@ use Exception;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Str;
 
 class TeamService
@@ -173,6 +176,14 @@ class TeamService
                 targetId: $user->id,
                 newValues: ['email' => $email, 'role' => $roleName]
             );
+
+            $companyName = Company::find($companyId)?->name ?? 'AwakAi Workspace';
+            $loginUrl = rtrim(config('app.frontend_url', 'http://localhost:3000'), '/');
+            try {
+                Mail::to($email)->send(new TeamInvitationMail($user->name, $companyName, $role->display_name, $loginUrl));
+            } catch (\Throwable $e) {
+                Log::warning("Team invitation mail dispatch skipped/failed for {$email}: {$e->getMessage()}");
+            }
 
             return [
                 'id' => $user->id,

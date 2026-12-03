@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { Plus, Tag, Palette, MessageSquare, Loader2, Trash2, Edit2, AlertCircle, CheckCircle2, Search } from 'lucide-react';
 import api from '../../services/api';
+import { ConfirmDialog } from '../../components/ui';
 
 export const BrandManagementView: React.FC = () => {
   const [brands, setBrands] = useState<any[]>([]);
@@ -19,6 +20,7 @@ export const BrandManagementView: React.FC = () => {
   const [prohibitedWords, setProhibitedWords] = useState('');
   const [defaultHashtags, setDefaultHashtags] = useState('#BrandUpdate, #Trending');
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [confirmDeleteBrandId, setConfirmDeleteBrandId] = useState<string | null>(null);
 
   const fetchBrands = async (search = searchQuery) => {
     try {
@@ -126,8 +128,12 @@ export const BrandManagementView: React.FC = () => {
     }
   };
 
-  const handleDelete = async (brandId: string) => {
-    if (!window.confirm('Yakin ingin menghapus brand ini? Seluruh postingan terkait akan terpengaruh.')) return;
+  const handleDelete = (brandId: string) => {
+    setConfirmDeleteBrandId(brandId);
+  };
+
+  const executeDeleteBrand = async (brandId: string) => {
+    setConfirmDeleteBrandId(null);
     setFeedback(null);
     try {
       await api.delete(`/brands/${brandId}`);
@@ -391,6 +397,16 @@ export const BrandManagementView: React.FC = () => {
           </div>
         </div>
       )}
+
+      <ConfirmDialog
+        open={Boolean(confirmDeleteBrandId)}
+        onClose={() => setConfirmDeleteBrandId(null)}
+        onConfirm={() => confirmDeleteBrandId && executeDeleteBrand(confirmDeleteBrandId)}
+        title="Hapus Brand?"
+        message="Yakin ingin menghapus brand ini? Seluruh postingan terkait akan terpengaruh."
+        confirmLabel="Ya, Hapus Brand"
+        danger
+      />
     </div>
   );
 };

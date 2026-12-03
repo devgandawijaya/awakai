@@ -93,12 +93,15 @@ export const AIContentStudioView: React.FC<AIContentStudioViewProps> = ({ onSend
   const [rewriteLanguage, setRewriteLanguage] = useState('id');
   const [rewriteResults, setRewriteResults] = useState<any[]>([]);
 
-  // Image & Thumbnail prompt generator form state
+  // Image & Thumbnail prompt + real image generator state
   const [imageTopic, setImageTopic] = useState('');
   const [imagePlatform, setImagePlatform] = useState('instagram');
   const [imageStyle, setImageStyle] = useState('Modern 3D Minimalist');
   const [imageAspectRatio, setImageAspectRatio] = useState('1:1');
   const [imagePromptResults, setImagePromptResults] = useState<any[]>([]);
+  const [generatedImages, setGeneratedImages] = useState<Record<number, { url: string; model: string; savedToMedia?: boolean }>>({});
+  const [generatingImageIdx, setGeneratingImageIdx] = useState<number | null>(null);
+  const [videoJobProgress, setVideoJobProgress] = useState<string | null>(null);
 
   useEffect(() => {
     fetchInitialData();
@@ -389,12 +392,39 @@ export const AIContentStudioView: React.FC<AIContentStudioViewProps> = ({ onSend
 
       if (res.data.success) {
         setImagePromptResults(res.data.data.image_prompts || []);
+        setGeneratedImages({});
         syncCreditState(res.data.data.remaining_credits, res.data.data.is_simulated);
       }
     } catch (err: any) {
       setErrorMsg(err.response?.data?.message || 'Gagal menghasilkan prompt visual.');
     } finally {
       setIsGenerating(false);
+    }
+  };
+
+  const handleGenerateActualImage = async (promptText: string, idx: number) => {
+    setGeneratingImageIdx(idx);
+    setErrorMsg(null);
+    try {
+      const res = await api.post('/ai/generate/image', {
+        prompt: promptText,
+        aspect_ratio: imageAspectRatio,
+        save_to_media_library: true,
+      });
+      if (res.data.success && res.data.data?.image_url) {
+        setGeneratedImages((prev) => ({
+          ...prev,
+          [idx]: {
+            url: res.data.data.image_url,
+            model: res.data.data.model_used || 'AI Image',
+            savedToMedia: Boolean(res.data.data.media_asset),
+          },
+        }));
+      }
+    } catch (err: any) {
+      setErrorMsg(err.response?.data?.message || 'Gagal membuat gambar AI langsung. Pastikan OpenAI/Gemini BYOK Anda aktif.');
+    } finally {
+      setGeneratingImageIdx(null);
     }
   };
 
@@ -431,6 +461,7 @@ export const AIContentStudioView: React.FC<AIContentStudioViewProps> = ({ onSend
     setIsGenerating(true);
     setErrorMsg(null);
     setAutoGenResult(null);
+    setVideoJobProgress('Mengunggah video ke antrean asinkron...');
 
     try {
       const formData = new FormData();
@@ -444,12 +475,36 @@ export const AIContentStudioView: React.FC<AIContentStudioViewProps> = ({ onSend
         },
       });
 
-      if (res.data.success) {
-        setAutoGenResult(res.data.data);
-        syncCreditState(res.data.data.remaining_credits, res.data.data.is_simulated);
+      const jobId = res.data?.data?.job_id;
+      if (!jobId) {
+        if (res.data?.success && res.data?.data) {
+          setAutoGenResult(res.data.data);
+        }
+        return;
       }
+
+      setVideoJobProgress('Video masuk antrean Horizon. Memproses audio & AI...');
+      for (let attempt = 0; attempt < 60; attempt++) {
+        await new Promise((r) => setTimeout(r, 2000));
+        const poll = await api.get(`/ai/video-jobs/${jobId}`);
+        const jobData = poll.data?.data;
+        if (!jobData) continue;
+
+        if (jobData.status === 'processing') {
+          setVideoJobProgress(`Memproses video asinkron (${jobData.progress_pct ?? 50}%)...`);
+        } else if (jobData.status === 'completed' && jobData.result) {
+          setAutoGenResult(jobData.result);
+          syncCreditState(jobData.result.remaining_credits, jobData.result.is_byok);
+          setVideoJobProgress(null);
+          return;
+        } else if (jobData.status === 'failed') {
+          throw new Error(jobData.error_message || 'Analisis video di background worker gagal.');
+        }
+      }
+      throw new Error('Waktu tunggu analisis video habis. Silakan periksa kembali beberapa saat lagi.');
     } catch (err: any) {
-      setErrorMsg(err.response?.data?.message || 'Gagal menganalisis video dan menghasilkan konten.');
+      setErrorMsg(err.response?.data?.message || err.message || 'Gagal menganalisis video dan menghasilkan konten.');
+      setVideoJobProgress(null);
     } finally {
       setIsGenerating(false);
     }
@@ -1341,6 +1396,38 @@ export const AIContentStudioView: React.FC<AIContentStudioViewProps> = ({ onSend
                       Catatan Kreatif: {promptItem.creative_notes}
                     </p>
                   )}
+
+                  <div className="pt-2 border-t border-slate-100 space-y-2">
+                    <button
+                      type="button"
+                      disabled={generatingImageIdx === idx}
+                      onClick={() => handleGenerateActualImage(promptItem.prompt_english, idx)}
+                      className="px-3 py-1.5 rounded-xl bg-brand-600 hover:bg-brand-700 text-white text-xs font-bold flex items-center gap-1.5 disabled:opacity-50"
+                    >
+                      <ImageIcon className="w-3.5 h-3.5" />
+                      <span>
+                        {generatingImageIdx === idx
+                          ? 'Membuat Gambar AI...'
+                          : 'Generate Gambar Nyata (DALL-E / Imagen)'}
+                      </span>
+                    </button>
+
+                    {generatedImages[idx] && (
+                      <div className="p-3 bg-slate-50 rounded-xl border border-slate-200 space-y-2">
+                        <img
+                          src={generatedImages[idx].url}
+                          alt={promptItem.concept_title}
+                          className="w-full max-h-72 object-contain rounded-lg bg-white"
+                        />
+                        <div className="flex items-center justify-between text-[11px] text-slate-500">
+                          <span>Model: <strong>{generatedImages[idx].model}</strong></span>
+                          {generatedImages[idx].savedToMedia && (
+                            <span className="text-emerald-700 font-semibold">Tersimpan ke Pustaka Media</span>
+                          )}
+                        </div>
+                      </div>
+                    )}
+                  </div>
                 </div>
               ))
             )}
@@ -1470,8 +1557,14 @@ export const AIContentStudioView: React.FC<AIContentStudioViewProps> = ({ onSend
                       </label>
                     </div>
                     <p className="text-[11px] text-slate-400 mt-1.5">
-                      Audio video akan diproses menggunakan FFmpeg &amp; Gemini Multimodal untuk menghasilkan hook viral, timestamps, dan postingan.
+                      Audio video diproses secara asinkron via worker queue menggunakan FFmpeg &amp; Whisper/Gemini untuk menghasilkan hook viral, timestamps, dan postingan.
                     </p>
+                    {videoJobProgress && (
+                      <div className="mt-2 p-2.5 rounded-xl bg-brand-50 border border-brand-200 text-brand-800 text-xs font-semibold flex items-center gap-2">
+                        <RefreshCw className="w-3.5 h-3.5 animate-spin shrink-0" />
+                        <span>{videoJobProgress}</span>
+                      </div>
+                    )}
                   </div>
 
                   <button

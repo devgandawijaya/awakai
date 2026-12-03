@@ -2,6 +2,7 @@
 
 namespace App\Modules\Auth\Services;
 
+use App\Mail\PasswordResetMail;
 use App\Modules\Auth\Models\LoginHistory;
 use App\Modules\Auth\Models\User;
 use App\Modules\Auth\Models\UserSession;
@@ -10,6 +11,8 @@ use App\Modules\Company\Models\UsageQuota;
 use App\Modules\RBAC\Models\Role;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 
@@ -279,6 +282,14 @@ class AuthService
                 'created_at' => now(),
             ]
         );
+
+        $frontendUrl = rtrim(config('app.frontend_url', 'http://localhost:3000'), '/');
+        $resetUrl = "{$frontendUrl}/?reset_token=" . urlencode($resetToken) . '&email=' . urlencode($normalizedEmail);
+        try {
+            Mail::to($normalizedEmail)->send(new PasswordResetMail($user->name, $resetToken, $resetUrl));
+        } catch (\Throwable $e) {
+            Log::warning("Password reset mail dispatch skipped/failed for {$normalizedEmail}: {$e->getMessage()}");
+        }
 
         return [
             'message' => 'Instruksi pemulihan kata sandi telah dikirim ke email Anda.',

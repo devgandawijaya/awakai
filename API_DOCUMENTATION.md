@@ -28,8 +28,9 @@ Standard JSON envelope:
   - `GET/POST /ai/providers`, `PUT/DELETE /ai/providers/{id}`, `POST /ai/providers/{id}/test`, `POST /ai/providers/{id}/set-default`
   - `GET/POST /ai/agents`, `GET/PUT/DELETE /ai/agents/{id}`, `POST /ai/agents/{id}/execute`
   - `GET /ai/usage-logs`, `GET /ai/models`, `GET /ai/credits`
-  - `POST /ai/generate/{caption|hashtags|ideas|script|repurpose|rewrite|image-prompt|from-url|from-video}`
-- **Social Integrations (`/api/v1/social/*`)**: `GET /platforms` (with `capabilities`), `GET /oauth-credentials`, `PUT/DELETE /oauth-credentials/{platform}` (per-company OAuth App config), `GET /oauth/{platform}/redirect`, `GET /oauth/{platform}/callback`, `GET /accounts`, `POST /accounts/telegram`, `POST /accounts/{id}/health-check`, `DELETE /accounts/{id}`, `GET /guides` (covers Instagram, Facebook, YouTube, TikTok, LinkedIn, Telegram, X, Pinterest).
+  - `POST /ai/generate/{caption|hashtags|ideas|script|repurpose|rewrite|image-prompt|image|from-url|from-video}`
+  - `GET /ai/video-jobs/{jobId}` (polling status analisis video asinkron)
+- **Social Integrations (`/api/v1/social/*`)**: `GET /platforms` (with `capabilities`), `GET /oauth-credentials`, `PUT/DELETE /oauth-credentials/{platform}` (per-company OAuth App config), `GET /oauth/{platform}/redirect`, `GET /oauth/{platform}/callback`, `GET /accounts`, `POST /accounts/telegram`, `GET /accounts/{id}/boards` (Pinterest boards), `POST /accounts/{id}/health-check`, `DELETE /accounts/{id}`, `GET /guides` (covers Instagram, Facebook, YouTube, TikTok, LinkedIn, Telegram, X, Pinterest).
 - **Content, Versioning & Approvals (`/api/v1/content/*`, `/api/v1/calendar/*`, `/api/v1/approvals/*`)**:
   - `GET/POST /content/posts`, `GET/PUT/DELETE /content/posts/{id}`
   - `GET /content/posts/{id}/versions`, `POST /content/posts/{id}/versions/{versionId}/restore`
@@ -38,4 +39,4 @@ Standard JSON envelope:
 - **Video Clipper (`/api/v1/video-clipper/*`)**: `GET/POST /jobs`, `GET /jobs/{id}`, `PUT /clips/{clipId}`, `POST /clips/{clipId}/save-to-library`.
 - **Autonomous Automation (`/api/v1/automations/*`)**: `GET/POST /`, `PUT /{id}`, `POST /{id}/{pause|resume|stop|trigger}`, `POST /emergency-stop`, `GET /executions`.
 - **Analytics & Strategy (`/api/v1/analytics/*`, `/api/v1/strategy/*`)**: `GET /analytics/{overview|platforms|time-series|top-posts|accounts|reports}`, `POST /analytics/{reports/generate|export/pdf|export/excel|sync-now|insights}`, `GET /strategy`, `POST /strategy/generate`, `POST /strategy/items/{itemId}/promote`.
-- **Billing, Support & Super Admin**: `/api/v1/billing/*`, `/api/v1/tickets/*`, `/api/v1/knowledge/*`, `/api/v1/admin/*` (`kpis`, `companies`, `system/health`, `oauth-credentials`, `ai-providers`, `feature-flags`, `tickets`, `cms/sections`, `audit-logs`, `queue-jobs`).
+- **Billing, Support & Super Admin**: `/api/v1/billing/*`, `/api/v1/tickets/*`, `/api/v1/knowledge/*`, `/api/v1/admin/*` (`kpis`, `companies`, `system/health`, `oauth-credentials`, `ai-providers`, `feature-flags`, `tickets`, `cms/sections`, `audit-logs`, `queue-jobs`, `POST /queue-jobs/{id}/retry`, `GET/PUT /system-settings`).

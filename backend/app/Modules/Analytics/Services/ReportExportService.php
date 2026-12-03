@@ -6,9 +6,12 @@ use App\Modules\Analytics\Models\AnalyticsReport;
 use App\Modules\Brand\Models\Brand;
 use App\Modules\Company\Models\Company;
 use Carbon\Carbon;
+use Dompdf\Dompdf;
+use Dompdf\Options;
 use Exception;
 use Illuminate\Support\Facades\Storage;
 use Symfony\Component\HttpFoundation\StreamedResponse;
+use ZipArchive;
 
 class ReportExportService
 {
@@ -61,18 +64,28 @@ class ReportExportService
         ]);
 
         try {
-            // Render file sesuai format
-            $filename = sprintf('reports/%s_%s_%s.%s', $companyId, Carbon::now()->format('Ymd_His'), $report->id, $format === 'pdf' ? 'html' : 'csv');
-            
-            if ($format === 'pdf') {
-                $content = $this->renderHtmlReportContent($report, $company, $brand, $overview, $platforms, $topPosts);
+            // Render file sesuai format nyata (PDF biner, XLSX OOXML, atau CSV)
+            $ext = match ($format) {
+                'pdf' => 'pdf',
+                'xlsx', 'excel' => 'xlsx',
+                default => 'csv',
+            };
+            $filename = sprintf('reports/%s_%s_%s.%s', $companyId, Carbon::now()->format('Ymd_His'), $report->id, $ext);
+
+            if ($ext === 'pdf') {
+                $html = $this->renderHtmlReportContent($report, $company, $brand, $overview, $platforms, $topPosts);
+                $content = $this->renderBinaryPdf($html);
+                Storage::disk('local')->put($filename, $content);
+            } elseif ($ext === 'xlsx') {
+                $content = $this->renderXlsxReportContent($report, $company, $brand, $overview, $platforms, $topPosts);
+                Storage::disk('local')->put($filename, $content);
             } else {
                 $content = $this->renderCsvReportContent($report, $company, $brand, $overview, $platforms, $topPosts);
+                Storage::disk('local')->put($filename, $content);
             }
 
-            Storage::disk('local')->put($filename, $content);
-
             $report->update([
+                'export_format' => $ext,
                 'status' => 'completed',
                 'file_path' => $filename,
                 'file_url' => "/api/v1/analytics/reports/{$report->id}/download",
@@ -93,8 +106,13 @@ class ReportExportService
      */
     public function downloadReport(AnalyticsReport $report): StreamedResponse
     {
-        $filename = basename($report->file_path ?: "report_{$report->id}.{$report->export_format}");
-        $contentType = $report->export_format === 'pdf' ? 'text/html; charset=UTF-8' : 'text/csv; charset=UTF-8';
+        $ext = strtolower($report->export_format ?: pathinfo((string) $report->file_path, PATHINFO_EXTENSION) ?: 'pdf');
+        $filename = basename($report->file_path ?: "report_{$report->id}.{$ext}");
+        $contentType = match ($ext) {
+            'pdf' => 'application/pdf',
+            'xlsx' => 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+            default => 'text/csv; charset=UTF-8',
+        };
 
         return response()->streamDownload(function () use ($report) {
             if ($report->file_path && Storage::disk('local')->exists($report->file_path)) {
@@ -109,33 +127,33 @@ class ReportExportService
     }
 
     /**
-     * Direct streaming download untuk PDF (HTML print-optimized view).
+     * Direct streaming download untuk PDF biner asli.
      */
     public function streamDirectPdf(string $companyId, ?string $userId, array $params): StreamedResponse
     {
         $report = $this->generateReport($companyId, $userId, array_merge($params, ['export_format' => 'pdf']));
-        $filename = sprintf('awakai_analytics_report_%s.html', Carbon::now()->format('Y_m_d'));
+        $filename = sprintf('awakai_analytics_report_%s.pdf', Carbon::now()->format('Y_m_d'));
 
         return response()->streamDownload(function () use ($report) {
             echo Storage::disk('local')->get($report->file_path);
         }, $filename, [
-            'Content-Type' => 'text/html; charset=UTF-8',
+            'Content-Type' => 'application/pdf',
             'Content-Disposition' => "attachment; filename=\"{$filename}\"",
         ]);
     }
 
     /**
-     * Direct streaming download untuk Excel / CSV dengan UTF-8 BOM.
+     * Direct streaming download untuk Excel (.xlsx) asli.
      */
     public function streamDirectExcel(string $companyId, ?string $userId, array $params): StreamedResponse
     {
         $report = $this->generateReport($companyId, $userId, array_merge($params, ['export_format' => 'xlsx']));
-        $filename = sprintf('awakai_analytics_report_%s.csv', Carbon::now()->format('Y_m_d'));
+        $filename = sprintf('awakai_analytics_report_%s.xlsx', Carbon::now()->format('Y_m_d'));
 
         return response()->streamDownload(function () use ($report) {
             echo Storage::disk('local')->get($report->file_path);
         }, $filename, [
-            'Content-Type' => 'text/csv; charset=UTF-8',
+            'Content-Type' => 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
             'Content-Disposition' => "attachment; filename=\"{$filename}\"",
         ]);
     }
@@ -181,7 +199,7 @@ class ReportExportService
             $topPostRowsHtml .= sprintf(
                 '<tr>
                     <td>#%d</td>
-                    <td><strong>%s</strong><br><small style="color: #64748b;">%s â€¢ %s</small></td>
+                    <td><strong>%s</strong><br><small style="color: #64748b;">%s &bull; %s</small></td>
                     <td class="text-right">%s</td>
                     <td class="text-right">%s</td>
                     <td class="text-right">%s</td>
@@ -207,74 +225,76 @@ class ReportExportService
     <meta charset="UTF-8">
     <title>{$reportTitle}</title>
     <style>
-        body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; color: #1e293b; line-height: 1.5; margin: 0; padding: 32px; background: #fff; }
-        .header { border-bottom: 2px solid #16a34a; padding-bottom: 16px; margin-bottom: 24px; display: flex; justify-content: space-between; align-items: flex-start; }
-        .title { font-size: 24px; font-weight: 800; color: #0f172a; margin: 0; }
-        .subtitle { font-size: 13px; color: #64748b; margin-top: 4px; }
-        .badge { background: #dcfce7; color: #15803d; padding: 4px 10px; border-radius: 9999px; font-size: 12px; font-weight: 600; display: inline-block; }
-        .kpi-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 16px; margin-bottom: 32px; }
-        .kpi-card { background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 8px; padding: 16px; text-align: left; }
-        .kpi-label { font-size: 12px; text-transform: uppercase; color: #64748b; font-weight: 600; }
-        .kpi-value { font-size: 26px; font-weight: 800; color: #0f172a; margin: 4px 0; }
-        .kpi-trend { font-size: 12px; font-weight: 600; }
-        .trend-up { color: #16a34a; }
-        .trend-down { color: #dc2626; }
-        table { width: 100%; border-collapse: collapse; margin-bottom: 32px; font-size: 13px; }
-        th { background: #f1f5f9; text-align: left; padding: 10px 12px; font-weight: 700; color: #475569; border-bottom: 1px solid #cbd5e1; }
-        td { padding: 10px 12px; border-bottom: 1px solid #e2e8f0; }
+        body { font-family: "DejaVu Sans", Helvetica, Arial, sans-serif; color: #1e293b; line-height: 1.45; margin: 0; padding: 24px; background: #fff; font-size: 12px; }
+        .header-table { width: 100%; border-bottom: 2px solid #16a34a; margin-bottom: 18px; }
+        .header-table td { border: none; padding: 0 0 12px 0; vertical-align: top; }
+        .title { font-size: 20px; font-weight: bold; color: #0f172a; margin: 0; }
+        .subtitle { font-size: 11px; color: #64748b; margin-top: 3px; }
+        .badge { background: #dcfce7; color: #15803d; padding: 4px 10px; border-radius: 12px; font-size: 10px; font-weight: bold; display: inline-block; }
+        .kpi-table { width: 100%; border-collapse: separate; border-spacing: 8px; margin: 0 -8px 20px -8px; }
+        .kpi-card { width: 25%; background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 6px; padding: 10px; text-align: left; vertical-align: top; }
+        .kpi-label { font-size: 10px; text-transform: uppercase; color: #64748b; font-weight: bold; }
+        .kpi-value { font-size: 18px; font-weight: bold; color: #0f172a; margin: 4px 0; }
+        .kpi-trend { font-size: 10px; font-weight: bold; color: #16a34a; }
+        table.data-table { width: 100%; border-collapse: collapse; margin-bottom: 22px; font-size: 11px; }
+        table.data-table th { background: #f1f5f9; text-align: left; padding: 8px 10px; font-weight: bold; color: #475569; border-bottom: 1px solid #cbd5e1; }
+        table.data-table td { padding: 8px 10px; border-bottom: 1px solid #e2e8f0; }
         .text-right { text-align: right; }
-        .font-bold { font-weight: 700; }
-        .section-title { font-size: 16px; font-weight: 700; color: #0f172a; margin-bottom: 12px; }
-        .footer { border-top: 1px solid #e2e8f0; padding-top: 16px; font-size: 11px; color: #94a3b8; text-align: center; }
-        @media print { body { padding: 0; } .no-print { display: none; } }
+        .font-bold { font-weight: bold; }
+        .section-title { font-size: 13px; font-weight: bold; color: #0f172a; margin-bottom: 8px; }
+        .footer { border-top: 1px solid #e2e8f0; padding-top: 12px; font-size: 10px; color: #94a3b8; text-align: center; }
     </style>
 </head>
 <body>
-    <div class="header">
-        <div>
-            <h1 class="title">AwakAi Analytics & Performance Report</h1>
-            <div class="subtitle">Perusahaan: <strong>{$companyName}</strong> | Brand: <strong>{$brandName}</strong></div>
-            <div class="subtitle">Periode Laporan: <strong>{$periodStart} s/d {$periodEnd}</strong></div>
-        </div>
-        <div style="text-align: right;">
-            <div class="badge">RESMI & TERVERIFIKASI</div>
-            <div class="subtitle" style="margin-top: 6px;">Dibuat: {$generatedAt}</div>
-        </div>
-    </div>
+    <table class="header-table">
+        <tr>
+            <td>
+                <h1 class="title">AwakAi Analytics &amp; Performance Report</h1>
+                <div class="subtitle">Perusahaan: <strong>{$companyName}</strong> | Brand: <strong>{$brandName}</strong></div>
+                <div class="subtitle">Periode Laporan: <strong>{$periodStart} s/d {$periodEnd}</strong></div>
+            </td>
+            <td style="text-align: right;">
+                <span class="badge">RESMI &amp; TERVERIFIKASI</span>
+                <div class="subtitle" style="margin-top: 6px;">Dibuat: {$generatedAt}</div>
+            </td>
+        </tr>
+    </table>
 
     <div class="section-title">Ringkasan Eksekutif (KPI Overview)</div>
-    <div class="kpi-grid">
-        <div class="kpi-card">
-            <div class="kpi-label">Total Jangkauan (Reach)</div>
-            <div class="kpi-value">{$this->formatNumber($totals['reach'])}</div>
-            <div class="kpi-trend trend-up">Pertumbuhan {$growth['reach']}% vs periode lalu</div>
-        </div>
-        <div class="kpi-card">
-            <div class="kpi-label">Total Impresi</div>
-            <div class="kpi-value">{$this->formatNumber($totals['impressions'])}</div>
-            <div class="kpi-trend trend-up">Pertumbuhan {$growth['impressions']}% vs periode lalu</div>
-        </div>
-        <div class="kpi-card">
-            <div class="kpi-label">Rata-rata Engagement</div>
-            <div class="kpi-value">{$totals['engagement_rate']}%</div>
-            <div class="kpi-trend trend-up">Perubahan {$growth['engagement_rate']}% vs periode lalu</div>
-        </div>
-        <div class="kpi-card">
-            <div class="kpi-label">Total Interaksi</div>
-            <div class="kpi-value">{$this->formatNumber($totals['interactions'])}</div>
-            <div class="kpi-trend trend-up">Pertumbuhan {$growth['interactions']}% vs periode lalu</div>
-        </div>
-    </div>
+    <table class="kpi-table">
+        <tr>
+            <td class="kpi-card">
+                <div class="kpi-label">Total Jangkauan (Reach)</div>
+                <div class="kpi-value">{$this->formatNumber($totals['reach'])}</div>
+                <div class="kpi-trend">Pertumbuhan {$growth['reach']}%</div>
+            </td>
+            <td class="kpi-card">
+                <div class="kpi-label">Total Impresi</div>
+                <div class="kpi-value">{$this->formatNumber($totals['impressions'])}</div>
+                <div class="kpi-trend">Pertumbuhan {$growth['impressions']}%</div>
+            </td>
+            <td class="kpi-card">
+                <div class="kpi-label">Rata-rata Engagement</div>
+                <div class="kpi-value">{$totals['engagement_rate']}%</div>
+                <div class="kpi-trend">Perubahan {$growth['engagement_rate']}%</div>
+            </td>
+            <td class="kpi-card">
+                <div class="kpi-label">Total Interaksi</div>
+                <div class="kpi-value">{$this->formatNumber($totals['interactions'])}</div>
+                <div class="kpi-trend">Pertumbuhan {$growth['interactions']}%</div>
+            </td>
+        </tr>
+    </table>
 
     <div class="section-title">Performa Berdasarkan Platform Media Sosial</div>
-    <table>
+    <table class="data-table">
         <thead>
             <tr>
                 <th>Platform</th>
                 <th class="text-right">Post Terbit</th>
                 <th class="text-right">Jangkauan (Reach)</th>
                 <th class="text-right">Impresi</th>
-                <th class="text-right">Interaksi (Likes/Komen/Share)</th>
+                <th class="text-right">Interaksi</th>
                 <th class="text-right">Engagement Rate</th>
                 <th class="text-right">Share of Voice</th>
             </tr>
@@ -285,10 +305,10 @@ class ReportExportService
     </table>
 
     <div class="section-title">Postingan Performa Terbaik (Top 10 Performing Posts)</div>
-    <table>
+    <table class="data-table">
         <thead>
             <tr>
-                <th style="width: 40px;">Peringkat</th>
+                <th style="width: 40px;">#</th>
                 <th>Judul Konten</th>
                 <th class="text-right">Views</th>
                 <th class="text-right">Likes</th>
@@ -303,8 +323,8 @@ class ReportExportService
     </table>
 
     <div class="footer">
-        Laporan ini dihasilkan secara otomatis oleh <strong>AwakAi â€” AI-Powered Multi-Tenant Social Media Management Platform</strong>.<br>
-        Data metrik bersumber langsung dari API resmi Meta Graph, YouTube Data API v3, TikTok Posting API, dan LinkedIn API.
+        Laporan ini dihasilkan secara otomatis oleh <strong>AwakAi &mdash; AI-Powered Multi-Tenant Social Media Management Platform</strong>.<br>
+        Data metrik bersumber langsung dari API resmi masing-masing platform media sosial.
     </div>
 </body>
 </html>
@@ -375,6 +395,127 @@ HTML;
         }
 
         return $csv;
+    }
+
+    protected function renderBinaryPdf(string $html): string
+    {
+        $options = new Options();
+        $options->set('defaultFont', 'DejaVu Sans');
+        $options->set('isRemoteEnabled', false);
+
+        $dompdf = new Dompdf($options);
+        $dompdf->loadHtml($html, 'UTF-8');
+        $dompdf->setPaper('A4', 'portrait');
+        $dompdf->render();
+
+        return $dompdf->output();
+    }
+
+    /**
+     * Bangun file XLSX (OOXML) biner valid menggunakan native PHP ZipArchive tanpa library ekstra.
+     */
+    protected function renderXlsxReportContent(AnalyticsReport $report, ?Company $company, ?Brand $brand, array $overview, array $platforms, array $topPosts): string
+    {
+        $totals = $overview['totals'];
+        $growth = $overview['growth_percentage'];
+
+        $rows = [
+            ['Laporan Performa Media Sosial - AwakAi', '', ''],
+            ['Perusahaan', $company?->name ?? 'Workspace', ''],
+            ['Brand', $brand?->name ?? 'Semua Brand', ''],
+            ['Periode', $report->date_start->format('Y-m-d') . ' s/d ' . $report->date_end->format('Y-m-d'), ''],
+            ['Waktu Ekspor', Carbon::now()->toDateTimeString(), ''],
+            [],
+            ['METRIK UTAMA (KPI)', 'NILAI', 'PERTUMBUHAN (%)'],
+            ['Total Jangkauan (Reach)', (int) $totals['reach'], $growth['reach'] . '%'],
+            ['Total Impresi', (int) $totals['impressions'], $growth['impressions'] . '%'],
+            ['Total Video Views', (int) $totals['views'], $growth['views'] . '%'],
+            ['Total Interaksi', (int) $totals['interactions'], $growth['interactions'] . '%'],
+            ['Rata-rata Engagement Rate (%)', (float) $totals['engagement_rate'], $growth['engagement_rate'] . '%'],
+            ['Total Postingan Terbit', (int) $totals['published_posts'], '-'],
+            [],
+            ['REKAP PERFORMA PER PLATFORM', 'POST TERBIT', 'REACH', 'IMPRESI', 'VIEWS', 'INTERAKSI', 'ENGAGEMENT RATE (%)', 'SHARE OF VOICE (%)'],
+        ];
+
+        foreach ($platforms as $p) {
+            $rows[] = [
+                $p['name'],
+                (int) $p['posts_count'],
+                (int) $p['reach'],
+                (int) $p['impressions'],
+                (int) $p['views'],
+                (int) $p['interactions'],
+                round((float) $p['engagement_rate'], 2),
+                round((float) $p['share_of_voice'], 1),
+            ];
+        }
+
+        $rows[] = [];
+        $rows[] = ['PERINGKAT', 'JUDUL KONTEN', 'PLATFORM', 'TANGGAL TERBIT', 'VIEWS', 'LIKES', 'COMMENTS', 'SHARES', 'REACH', 'ENGAGEMENT RATE (%)'];
+        foreach ($topPosts as $idx => $post) {
+            $rows[] = [
+                '#' . ($idx + 1),
+                $post['title'],
+                ucfirst((string) $post['platform']),
+                (string) $post['published_at'],
+                (int) $post['views'],
+                (int) $post['likes'],
+                (int) $post['comments'],
+                (int) $post['shares'],
+                (int) $post['reach'],
+                round((float) $post['engagement_rate'], 2),
+            ];
+        }
+
+        $sheetRowsXml = '';
+        foreach ($rows as $rIdx => $row) {
+            $rowNum = $rIdx + 1;
+            $cellsXml = '';
+            foreach (array_values($row) as $cIdx => $val) {
+                $colLetter = $this->colIndexToLetter($cIdx);
+                $cellRef = $colLetter . $rowNum;
+                if (is_int($val) || is_float($val)) {
+                    $cellsXml .= "<c r=\"{$cellRef}\"><v>{$val}</v></c>";
+                } else {
+                    $escaped = htmlspecialchars((string) $val, ENT_XML1 | ENT_QUOTES, 'UTF-8');
+                    $cellsXml .= "<c r=\"{$cellRef}\" t=\"inlineStr\"><is><t>{$escaped}</t></is></c>";
+                }
+            }
+            $sheetRowsXml .= "<row r=\"{$rowNum}\">{$cellsXml}</row>";
+        }
+
+        $sheetXml = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
+            . '<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">'
+            . '<sheetData>' . $sheetRowsXml . '</sheetData>'
+            . '</worksheet>';
+
+        $tmpFile = tempnam(sys_get_temp_dir(), 'awakai_xlsx_');
+        $zip = new ZipArchive();
+        if ($zip->open($tmpFile, ZipArchive::OVERWRITE | ZipArchive::CREATE) !== true) {
+            throw new Exception('Gagal membuat arsip XLSX.');
+        }
+
+        $zip->addFromString('[Content_Types].xml', '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/></Types>');
+        $zip->addFromString('_rels/.rels', '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/></Relationships>');
+        $zip->addFromString('xl/workbook.xml', '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets><sheet name="Analytics Report" sheetId="1" r:id="rId1"/></sheets></workbook>');
+        $zip->addFromString('xl/_rels/workbook.xml.rels', '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/></Relationships>');
+        $zip->addFromString('xl/worksheets/sheet1.xml', $sheetXml);
+        $zip->close();
+
+        $binary = (string) file_get_contents($tmpFile);
+        @unlink($tmpFile);
+
+        return $binary;
+    }
+
+    protected function colIndexToLetter(int $index): string
+    {
+        $letter = '';
+        while ($index >= 0) {
+            $letter = chr(($index % 26) + 65) . $letter;
+            $index = intdiv($index, 26) - 1;
+        }
+        return $letter;
     }
 
     protected function formatNumber(int $num): string

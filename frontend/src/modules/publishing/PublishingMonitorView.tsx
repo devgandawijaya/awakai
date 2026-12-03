@@ -15,6 +15,7 @@ import {
   Info
 } from 'lucide-react';
 import api from '../../services/api';
+import { ConfirmDialog, notify } from '../../components/ui';
 
 interface PublishingJob {
   id: string;
@@ -117,6 +118,8 @@ export const PublishingMonitorView: React.FC = () => {
     }
   };
 
+  const [confirmCancelJobId, setConfirmCancelJobId] = useState<string | null>(null);
+
   const handleOpenJobDetails = async (jobId: string) => {
     setIsDetailLoading(true);
     setSelectedJob(null);
@@ -126,7 +129,7 @@ export const PublishingMonitorView: React.FC = () => {
         setSelectedJob(res.data.data);
       }
     } catch (err) {
-      alert('Gagal mengambil detail log pekerjaan.');
+      notify.error('Gagal mengambil detail log pekerjaan.');
     } finally {
       setIsDetailLoading(false);
     }
@@ -137,6 +140,7 @@ export const PublishingMonitorView: React.FC = () => {
     try {
       const res = await api.post(`/publishing/jobs/${jobId}/retry`);
       if (res.data.success) {
+        notify.success('Job publikasi dijadwalkan ulang.');
         fetchStats();
         fetchJobs(selectedStatus);
         if (selectedJob && selectedJob.id === jobId) {
@@ -144,19 +148,23 @@ export const PublishingMonitorView: React.FC = () => {
         }
       }
     } catch (err: any) {
-      alert(err.response?.data?.message || 'Gagal menjadwalkan ulang job.');
+      notify.error(err.response?.data?.message || 'Gagal menjadwalkan ulang job.');
     } finally {
       setRetryingId(null);
     }
   };
 
-  const handleCancelJob = async (jobId: string) => {
-    if (!confirm('Apakah Anda yakin ingin membatalkan pekerjaan publikasi ini?')) return;
+  const handleCancelJob = (jobId: string) => {
+    setConfirmCancelJobId(jobId);
+  };
 
+  const executeCancelJob = async (jobId: string) => {
+    setConfirmCancelJobId(null);
     setCancellingId(jobId);
     try {
       const res = await api.post(`/publishing/jobs/${jobId}/cancel`);
       if (res.data.success) {
+        notify.success('Pekerjaan publikasi dibatalkan.');
         fetchStats();
         fetchJobs(selectedStatus);
         if (selectedJob && selectedJob.id === jobId) {
@@ -164,7 +172,7 @@ export const PublishingMonitorView: React.FC = () => {
         }
       }
     } catch (err: any) {
-      alert(err.response?.data?.message || 'Gagal membatalkan job.');
+      notify.error(err.response?.data?.message || 'Gagal membatalkan job.');
     } finally {
       setCancellingId(null);
     }
@@ -568,6 +576,16 @@ export const PublishingMonitorView: React.FC = () => {
           </div>
         </div>
       )}
+
+      <ConfirmDialog
+        open={Boolean(confirmCancelJobId)}
+        onClose={() => setConfirmCancelJobId(null)}
+        onConfirm={() => confirmCancelJobId && executeCancelJob(confirmCancelJobId)}
+        title="Batalkan Antrean Publikasi?"
+        message="Apakah Anda yakin ingin membatalkan pekerjaan publikasi ini?"
+        confirmLabel="Ya, Batalkan"
+        danger
+      />
     </div>
   );
 };

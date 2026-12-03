@@ -13,6 +13,7 @@ import {
   Video
 } from 'lucide-react';
 import api from '../../services/api';
+import { notify } from '../../components/ui';
 
 interface TicketReply {
   id: string;
@@ -117,7 +118,7 @@ export const SupportTicketView: React.FC = () => {
         fetchTickets();
       }
     } catch {
-      alert('Gagal membuat tiket bantuan.');
+      notify.error('Gagal membuat tiket bantuan.');
     } finally {
       setActionLoading(false);
       setTimeout(() => setFeedback(null), 4000);
@@ -155,7 +156,7 @@ export const SupportTicketView: React.FC = () => {
         fetchTickets();
       }
     } catch {
-      alert('Gagal mengirim balasan.');
+      notify.error('Gagal mengirim balasan.');
     } finally {
       setActionLoading(false);
     }

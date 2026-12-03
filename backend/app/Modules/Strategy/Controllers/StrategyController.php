@@ -4,6 +4,7 @@ namespace App\Modules\Strategy\Controllers;
 
 use App\Core\Responses\ApiResponse;
 use App\Http\Controllers\Controller;
+use App\Modules\Strategy\Models\ContentStrategy;
 use App\Modules\Strategy\Requests\GenerateStrategyRequest;
 use App\Modules\Strategy\Services\StrategyService;
 use Exception;
@@ -28,6 +29,8 @@ class StrategyController extends Controller
     public function destroy(string $id): JsonResponse
     {
         $companyId = app('current_company_id');
+        $strategy = ContentStrategy::where('company_id', $companyId)->findOrFail($id);
+        $this->authorize('delete', $strategy);
         $this->strategyService->deleteStrategy($companyId, $id);
         return ApiResponse::success(null, 'Rencana strategi konten berhasil dihapus.');
     }

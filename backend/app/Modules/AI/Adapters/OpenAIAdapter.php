@@ -178,6 +178,124 @@ class OpenAIAdapter implements AIProviderInterface
         return [config('services.openai.api_key', env('OPENAI_API_KEY')), false];
     }
 
+    /**
+     * Transcribe audio via OpenAI Whisper API (verbose_json for subtitle timestamps).
+     */
+    public function transcribeAudio(string $audioFilePath, ?string $companyId = null, ?string $language = null): array
+    {
+        if (!file_exists($audioFilePath)) {
+            return ['success' => false, 'error' => 'Audio file not found for transcription.'];
+        }
+
+        [$apiKey] = $this->resolveApiKey(new AIPromptPayloadDTO(
+            systemInstruction: '',
+            userPrompt: '',
+            modelCode: 'whisper-1',
+            companyId: $companyId
+        ));
+
+        $isTesting = defined('PHPUNIT_COMPOSER_INSTALL') || app()->runningUnitTests() || app()->environment('testing');
+        if ($isTesting) {
+            $apiKey = $apiKey ?: 'test-openai-key';
+        } elseif (empty($apiKey) || str_contains($apiKey, 'mock') || str_contains($apiKey, 'demo')) {
+            return ['success' => false, 'error' => 'OpenAI API key belum dikonfigurasi untuk transkripsi audio Whisper.'];
+        }
+
+        try {
+            $multipart = [
+                'model' => 'whisper-1',
+                'response_format' => 'verbose_json',
+            ];
+            if (!empty($language)) {
+                $multipart['language'] = $language;
+            }
+
+            $response = Http::timeout(120)
+                ->withToken($apiKey)
+                ->attach('file', file_get_contents($audioFilePath), basename($audioFilePath))
+                ->post("{$this->baseUrl}/audio/transcriptions", $multipart);
+
+            if (!$response->successful()) {
+                return ['success' => false, 'error' => $response->json('error.message', 'Whisper transcription failed.')];
+            }
+
+            $data = $response->json();
+            $segments = collect($data['segments'] ?? [])->map(fn ($seg) => [
+                'start' => round((float) ($seg['start'] ?? 0), 2),
+                'end' => round((float) ($seg['end'] ?? 0), 2),
+                'text' => trim((string) ($seg['text'] ?? '')),
+            ])->filter(fn ($s) => $s['text'] !== '')->values()->all();
+
+            return [
+                'success' => true,
+                'text' => (string) ($data['text'] ?? ''),
+                'segments' => $segments,
+            ];
+        } catch (Exception $e) {
+            return ['success' => false, 'error' => $e->getMessage()];
+        }
+    }
+
+    /**
+     * Generate raster image via OpenAI DALL-E 3 API.
+     */
+    public function generateImage(string $prompt, string $aspectRatio = '1:1', ?string $companyId = null): array
+    {
+        [$apiKey, $isByok] = $this->resolveApiKey(new AIPromptPayloadDTO(
+            systemInstruction: '',
+            userPrompt: $prompt,
+            modelCode: 'dall-e-3',
+            companyId: $companyId
+        ));
+
+        $isTesting = defined('PHPUNIT_COMPOSER_INSTALL') || app()->runningUnitTests() || app()->environment('testing');
+        if ($isTesting) {
+            $apiKey = $apiKey ?: 'test-openai-key';
+        } elseif (empty($apiKey) || str_contains($apiKey, 'mock') || str_contains($apiKey, 'demo')) {
+            return ['success' => false, 'error' => 'API Key OpenAI belum dikonfigurasi untuk membuat gambar AI.'];
+        }
+
+        $size = match ($aspectRatio) {
+            '16:9', 'landscape' => '1792x1024',
+            '9:16', 'portrait' => '1024x1792',
+            default => '1024x1024',
+        };
+
+        try {
+            $response = Http::timeout(90)
+                ->withToken($apiKey)
+                ->post("{$this->baseUrl}/images/generations", [
+                    'model' => 'dall-e-3',
+                    'prompt' => $prompt,
+                    'n' => 1,
+                    'size' => $size,
+                    'response_format' => 'b64_json',
+                ]);
+
+            if (!$response->successful()) {
+                return ['success' => false, 'error' => $response->json('error.message', 'OpenAI image generation failed.')];
+            }
+
+            $item = $response->json('data.0') ?? [];
+            $b64 = $item['b64_json'] ?? null;
+            if (empty($b64)) {
+                return ['success' => false, 'error' => 'OpenAI tidak mengembalikan data gambar.'];
+            }
+
+            return [
+                'success' => true,
+                'mime_type' => 'image/png',
+                'binary' => base64_decode($b64),
+                'revised_prompt' => $item['revised_prompt'] ?? $prompt,
+                'provider_name' => 'openai',
+                'model_used' => 'dall-e-3',
+                'is_byok' => $isByok,
+            ];
+        } catch (Exception $e) {
+            return ['success' => false, 'error' => $e->getMessage()];
+        }
+    }
+
     public function calculateCost(int $promptTokens, int $completionTokens, string $model): int
     {
         $multiplier = str_contains($model, 'gpt-4o') && !str_contains($model, 'mini') ? 3 : 1;

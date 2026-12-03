@@ -14,6 +14,7 @@ import {
   UserCheck
 } from 'lucide-react';
 import api from '../../services/api';
+import { ConfirmDialog, notify } from '../../components/ui';
 import { TeamMember, RoleItem } from '../../types';
 import { useAuthStore } from '../../stores/authStore';
 import { useWorkspaceStore } from '../../stores/workspaceStore';
@@ -143,20 +144,22 @@ export const TeamManagementView: React.FC = () => {
     }
   };
 
-  const handleRemoveMember = async (member: TeamMember) => {
+  const [confirmRemoveMember, setConfirmRemoveMember] = useState<TeamMember | null>(null);
+
+  const handleRemoveMember = (member: TeamMember) => {
     if (member.id === user?.id) {
-      alert('Anda tidak dapat menghapus akun Anda sendiri.');
+      notify.warning('Anda tidak dapat menghapus akun Anda sendiri.');
       return;
     }
     if (member.is_owner) {
-      alert('Company Owner tidak dapat dihapus dari workspace.');
+      notify.warning('Company Owner tidak dapat dihapus dari workspace.');
       return;
     }
+    setConfirmRemoveMember(member);
+  };
 
-    if (!window.confirm(`Yakin ingin mengeluarkan ${member.name} (${member.email}) dari workspace ini?`)) {
-      return;
-    }
-
+  const executeRemoveMember = async (member: TeamMember) => {
+    setConfirmRemoveMember(null);
     setActionLoading(true);
     setFeedback(null);
 
@@ -598,6 +601,20 @@ export const TeamManagementView: React.FC = () => {
           </div>
         </div>
       )}
+
+      <ConfirmDialog
+        open={Boolean(confirmRemoveMember)}
+        onClose={() => setConfirmRemoveMember(null)}
+        onConfirm={() => confirmRemoveMember && executeRemoveMember(confirmRemoveMember)}
+        title="Keluarkan Anggota Tim?"
+        message={
+          confirmRemoveMember
+            ? `Yakin ingin mengeluarkan ${confirmRemoveMember.name} (${confirmRemoveMember.email}) dari workspace ini?`
+            : ''
+        }
+        confirmLabel="Ya, Keluarkan"
+        danger
+      />
     </div>
   );
 };

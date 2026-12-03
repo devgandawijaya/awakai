@@ -11,6 +11,7 @@ import {
   ArrowRight
 } from 'lucide-react';
 import api from '../../services/api';
+import { ConfirmDialog, notify } from '../../components/ui';
 
 interface PlanFeature {
   id: string;
@@ -161,11 +162,13 @@ export const BillingView: React.FC = () => {
         fetchBillingOverview();
       }
     } catch (err: any) {
-      alert(err.response?.data?.message || 'Gagal memproses checkout.');
+      notify.error(err.response?.data?.message || 'Gagal memproses checkout.');
     } finally {
       setActionLoading(false);
     }
   };
+
+  const [confirmCancelSubOpen, setConfirmCancelSubOpen] = useState(false);
 
   // Simulasi pelunasan webhook untuk pengujian sandbox langsung di UI
   const handleSimulatePaymentSettlement = async (invoiceNumber: string) => {
@@ -182,7 +185,7 @@ export const BillingView: React.FC = () => {
         fetchBillingOverview();
       }
     } catch (err: any) {
-      alert(err.response?.data?.message || 'Gagal menjalankan simulasi pembayaran sandbox.');
+      notify.error(err.response?.data?.message || 'Gagal menjalankan simulasi pembayaran sandbox.');
       fetchBillingOverview();
     } finally {
       setActionLoading(false);
@@ -204,13 +207,16 @@ export const BillingView: React.FC = () => {
       link.remove();
       window.URL.revokeObjectURL(url);
     } catch {
-      alert('Gagal mengunduh invoice.');
+      notify.error('Gagal mengunduh invoice.');
     }
   };
 
-  const handleCancelSubscription = async () => {
-    if (!confirm('Apakah Anda yakin ingin membatalkan langganan berbayar ini?')) return;
+  const handleCancelSubscription = () => {
+    setConfirmCancelSubOpen(true);
+  };
 
+  const executeCancelSubscription = async () => {
+    setConfirmCancelSubOpen(false);
     setActionLoading(true);
     try {
       const res = await api.post('/billing/cancel');
@@ -219,7 +225,7 @@ export const BillingView: React.FC = () => {
         fetchBillingOverview();
       }
     } catch (err: any) {
-      alert(err.response?.data?.message || 'Gagal membatalkan langganan.');
+      notify.error(err.response?.data?.message || 'Gagal membatalkan langganan.');
     } finally {
       setActionLoading(false);
     }
@@ -807,6 +813,16 @@ export const BillingView: React.FC = () => {
           </div>
         </div>
       )}
+
+      <ConfirmDialog
+        open={confirmCancelSubOpen}
+        onClose={() => setConfirmCancelSubOpen(false)}
+        onConfirm={executeCancelSubscription}
+        title="Batalkan Langganan?"
+        message="Apakah Anda yakin ingin membatalkan langganan berbayar ini? Fitur tetap aktif hingga akhir periode penagihan."
+        confirmLabel="Ya, Batalkan"
+        danger
+      />
     </div>
   );
 };

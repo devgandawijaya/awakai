@@ -14,9 +14,15 @@ import {
   Layers,
   FileText,
   Table,
-  CheckCircle2
+  CheckCircle2,
+  Sparkles,
+  Bookmark,
+  MousePointerClick,
+  Clock,
+  AlertTriangle
 } from 'lucide-react';
 import api from '../../services/api';
+import { notify } from '../../components/ui';
 
 interface OverviewMetrics {
   period: {
@@ -80,9 +86,36 @@ interface TopPost {
   likes: number;
   comments: number;
   shares: number;
+  saves?: number;
+  clicks?: number;
+  watch_time_seconds?: number;
   reach: number;
   impressions: number;
   engagement_rate: number;
+  metric_availability?: Record<string, string>;
+}
+
+interface AccountComparisonItem {
+  social_account_id: string;
+  account_name: string;
+  username: string | null;
+  platform: string;
+  followers: number;
+  follower_growth: number;
+  reach: number;
+  impressions: number;
+  views: number;
+  interactions: number;
+  saves: number;
+  clicks: number;
+  watch_time_seconds: number;
+}
+
+interface AiAnalyticsInsights {
+  summary?: string;
+  key_findings?: string[];
+  recommendations?: string[];
+  data_limitations?: string;
 }
 
 interface BrandOption {
@@ -109,6 +142,10 @@ export const AnalyticsDashboardView: React.FC = () => {
   const [platforms, setPlatforms] = useState<PlatformMetric[]>([]);
   const [timeSeries, setTimeSeries] = useState<TimeSeriesPoint[]>([]);
   const [topPosts, setTopPosts] = useState<TopPost[]>([]);
+  const [accountsComparison, setAccountsComparison] = useState<AccountComparisonItem[]>([]);
+  const [aiInsights, setAiInsights] = useState<AiAnalyticsInsights | null>(null);
+  const [insightsBasis, setInsightsBasis] = useState<{ has_real_data?: boolean } | null>(null);
+  const [loadingInsights, setLoadingInsights] = useState<boolean>(false);
 
   // Hover state for interactive chart tooltip
   const [hoveredPoint, setHoveredPoint] = useState<TimeSeriesPoint | null>(null);
@@ -156,11 +193,12 @@ export const AnalyticsDashboardView: React.FC = () => {
     try {
       const params = buildAnalyticsParams();
 
-      const [resOverview, resPlatforms, resSeries, resTopPosts] = await Promise.all([
+      const [resOverview, resPlatforms, resSeries, resTopPosts, resAccounts] = await Promise.all([
         api.get('/analytics/overview', { params }),
         api.get('/analytics/platforms', { params }),
         api.get('/analytics/time-series', { params }),
         api.get('/analytics/top-posts', { params: { ...params, limit: '5' } }),
+        api.get('/analytics/accounts', { params }).catch(() => null),
       ]);
 
       if (resOverview.data.success) {
@@ -175,10 +213,29 @@ export const AnalyticsDashboardView: React.FC = () => {
       if (resTopPosts.data.success) {
         setTopPosts(resTopPosts.data.data);
       }
+      if (resAccounts?.data?.success && Array.isArray(resAccounts.data.data)) {
+        setAccountsComparison(resAccounts.data.data);
+      }
     } catch (err) {
       console.error('Failed to load analytics data', err);
     } finally {
       setLoading(false);
+    }
+  };
+
+  const handleGenerateAiInsights = async () => {
+    setLoadingInsights(true);
+    try {
+      const res = await api.post('/analytics/insights', buildAnalyticsParams());
+      if (res.data.success) {
+        setAiInsights(res.data.data?.insights || null);
+        setInsightsBasis({ has_real_data: res.data.data?.has_real_data });
+        notify.success('Insight analitik AI berhasil dihasilkan.');
+      }
+    } catch (err: any) {
+      notify.error(err.response?.data?.message || 'Gagal menghasilkan insight analitik AI.');
+    } finally {
+      setLoadingInsights(false);
     }
   };
 
@@ -220,21 +277,25 @@ export const AnalyticsDashboardView: React.FC = () => {
 
       // Buat URL blob dan trigger download otomatis
       const blob = new Blob([response.data], {
-        type: exportFormat === 'pdf' ? 'text/html;charset=utf-8;' : 'text/csv;charset=utf-8;',
+        type:
+          exportFormat === 'pdf'
+            ? 'application/pdf'
+            : 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
       });
       const url = window.URL.createObjectURL(blob);
       const link = document.createElement('a');
       link.href = url;
-      link.setAttribute('download', `awakai_analytics_report_${period}.${exportFormat === 'pdf' ? 'html' : 'csv'}`);
+      link.setAttribute('download', `awakai_analytics_report_${period}.${exportFormat === 'pdf' ? 'pdf' : 'xlsx'}`);
       document.body.appendChild(link);
       link.click();
       link.remove();
       window.URL.revokeObjectURL(url);
 
+      notify.success(`Laporan ${exportFormat.toUpperCase()} berhasil diunduh.`);
       setIsExportModalOpen(false);
     } catch (err) {
       console.error('Export download failed', err);
-      alert('Gagal mengekspor laporan. Silakan coba kembali.');
+      notify.error('Gagal mengekspor laporan. Silakan coba kembali.');
     } finally {
       setExporting(false);
     }
@@ -846,7 +907,7 @@ export const AnalyticsDashboardView: React.FC = () => {
                               <h4 className="text-xs font-bold text-navy-900 mt-1 line-clamp-1">
                                 {post.title}
                               </h4>
-                              <div className="flex items-center gap-3 mt-1 text-[11px] text-slate-500">
+                              <div className="flex flex-wrap items-center gap-3 mt-1 text-[11px] text-slate-500">
                                 <span className="flex items-center gap-1">
                                   <Heart className="w-3 h-3 text-rose-500" /> {formatNumber(post.likes)}
                                 </span>
@@ -856,7 +917,28 @@ export const AnalyticsDashboardView: React.FC = () => {
                                 <span className="flex items-center gap-1">
                                   <Eye className="w-3 h-3 text-slate-400" /> {formatNumber(post.reach)} jangkauan
                                 </span>
+                                <span className="flex items-center gap-1">
+                                  <Bookmark className="w-3 h-3 text-amber-500" />{' '}
+                                  {post.metric_availability?.saves === 'unavailable'
+                                    ? 'Tdk tersedia'
+                                    : formatNumber(post.saves ?? 0)}
+                                </span>
+                                <span className="flex items-center gap-1">
+                                  <MousePointerClick className="w-3 h-3 text-emerald-500" />{' '}
+                                  {post.metric_availability?.clicks === 'unavailable'
+                                    ? 'Tdk tersedia'
+                                    : formatNumber(post.clicks ?? 0)}
+                                </span>
                               </div>
+                              {post.metric_availability &&
+                                Object.values(post.metric_availability).some(
+                                  (v) => v === 'unavailable' || v === 'permission_error'
+                                ) && (
+                                  <div className="mt-1 inline-flex items-center gap-1 text-[10px] text-amber-700 bg-amber-50 border border-amber-200 px-1.5 py-0.5 rounded">
+                                    <AlertTriangle className="w-2.5 h-2.5" />
+                                    <span>Sebagian metrik tidak disediakan API platform</span>
+                                  </div>
+                                )}
                             </div>
                           </div>
 
@@ -886,6 +968,115 @@ export const AnalyticsDashboardView: React.FC = () => {
               <div className="mt-4 pt-3 border-t border-slate-100 text-[11px] text-slate-400 flex items-center justify-between">
                 <span>Diperbarui otomatis tiap 6 jam via Scheduler</span>
                 <span className="font-semibold text-slate-600">Post Metrics Log</span>
+              </div>
+            </div>
+          </div>
+
+          {/* Account Comparison & Honest AI Insights */}
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
+            <div className="lg:col-span-7 bg-white p-6 rounded-2xl border border-slate-200 shadow-sm space-y-4">
+              <div className="flex items-center justify-between pb-3 border-b border-slate-100">
+                <div>
+                  <h3 className="text-base font-bold text-navy-900">Perbandingan Performa Akun</h3>
+                  <p className="text-xs text-slate-500">Metrik aktual saves, clicks, watch time &amp; pertumbuhan followers.</p>
+                </div>
+                <span className="text-xs font-semibold text-slate-500">{accountsComparison.length} akun</span>
+              </div>
+              {accountsComparison.length === 0 ? (
+                <div className="py-8 text-center text-xs text-slate-400">
+                  Belum ada data metrik tingkat akun yang tersinkronisasi.
+                </div>
+              ) : (
+                <div className="overflow-x-auto">
+                  <table className="w-full text-left text-xs">
+                    <thead className="text-[11px] uppercase text-slate-400 border-b border-slate-100">
+                      <tr>
+                        <th className="py-2 pr-3">Akun</th>
+                        <th className="py-2 px-2 text-right">Followers</th>
+                        <th className="py-2 px-2 text-right">Reach</th>
+                        <th className="py-2 px-2 text-right">Saves</th>
+                        <th className="py-2 px-2 text-right">Clicks</th>
+                        <th className="py-2 pl-2 text-right">Watch Time</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100">
+                      {accountsComparison.map((acc) => (
+                        <tr key={acc.social_account_id} className="hover:bg-slate-50">
+                          <td className="py-2.5 pr-3">
+                            <div className="font-bold text-navy-900">{acc.account_name}</div>
+                            <div className="text-[11px] text-slate-400 capitalize">{acc.platform} {acc.username ? `• @${acc.username}` : ''}</div>
+                          </td>
+                          <td className="py-2.5 px-2 text-right font-semibold text-navy-900">
+                            {formatNumber(acc.followers)}
+                            <span className={`block text-[10px] ${acc.follower_growth >= 0 ? 'text-emerald-600' : 'text-rose-600'}`}>
+                              {acc.follower_growth >= 0 ? '+' : ''}{acc.follower_growth}
+                            </span>
+                          </td>
+                          <td className="py-2.5 px-2 text-right">{formatNumber(acc.reach)}</td>
+                          <td className="py-2.5 px-2 text-right">{formatNumber(acc.saves)}</td>
+                          <td className="py-2.5 px-2 text-right">{formatNumber(acc.clicks)}</td>
+                          <td className="py-2.5 pl-2 text-right font-mono">
+                            <span className="inline-flex items-center gap-1"><Clock className="w-3 h-3 text-slate-400" />{acc.watch_time_seconds}s</span>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </div>
+
+            <div className="lg:col-span-5 bg-white p-6 rounded-2xl border border-slate-200 shadow-sm flex flex-col justify-between space-y-4">
+              <div>
+                <div className="flex items-center justify-between pb-3 border-b border-slate-100">
+                  <div className="flex items-center gap-2">
+                    <Sparkles className="w-4 h-4 text-brand-600" />
+                    <h3 className="text-base font-bold text-navy-900">AI Performance Insights</h3>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={handleGenerateAiInsights}
+                    disabled={loadingInsights}
+                    className="px-3 py-1.5 rounded-xl bg-brand-600 hover:bg-brand-700 text-white text-xs font-bold flex items-center gap-1.5 disabled:opacity-50"
+                  >
+                    <RefreshCw className={`w-3.5 h-3.5 ${loadingInsights ? 'animate-spin' : ''}`} />
+                    <span>{loadingInsights ? 'Menganalisis...' : 'Analisis AI'}</span>
+                  </button>
+                </div>
+
+                {!aiInsights ? (
+                  <div className="py-8 text-center text-xs text-slate-500">
+                    Klik <strong>Analisis AI</strong> untuk mendapatkan ringkasan temuan &amp; rekomendasi berbasis metrik aktual tanpa fabrikasi angka.
+                  </div>
+                ) : (
+                  <div className="space-y-3 mt-3 text-xs">
+                    {insightsBasis && !insightsBasis.has_real_data && (
+                      <div className="p-2.5 rounded-xl bg-amber-50 border border-amber-200 text-amber-800 text-[11px]">
+                        Belum ada metrik API historis pada periode ini — AI hanya menilai berdasarkan profil workspace saat ini.
+                      </div>
+                    )}
+                    {aiInsights.summary && <p className="text-slate-700 leading-relaxed bg-slate-50 p-3 rounded-xl border border-slate-100">{aiInsights.summary}</p>}
+                    {Array.isArray(aiInsights.key_findings) && aiInsights.key_findings.length > 0 && (
+                      <div>
+                        <span className="font-bold text-slate-700 block mb-1">Temuan Utama:</span>
+                        <ul className="list-disc pl-4 space-y-1 text-slate-600">
+                          {aiInsights.key_findings.map((f, i) => <li key={i}>{f}</li>)}
+                        </ul>
+                      </div>
+                    )}
+                    {Array.isArray(aiInsights.recommendations) && aiInsights.recommendations.length > 0 && (
+                      <div>
+                        <span className="font-bold text-brand-700 block mb-1">Rekomendasi Strategis:</span>
+                        <ul className="list-disc pl-4 space-y-1 text-slate-600">
+                          {aiInsights.recommendations.map((r, i) => <li key={i}>{r}</li>)}
+                        </ul>
+                      </div>
+                    )}
+                    {aiInsights.data_limitations && (
+                      <p className="text-[11px] text-slate-400 italic">Keterbatasan data: {aiInsights.data_limitations}</p>
+                    )}
+                  </div>
+                )}
               </div>
             </div>
           </div>
@@ -929,8 +1120,8 @@ export const AnalyticsDashboardView: React.FC = () => {
                   >
                     <FileText className={`w-5 h-5 ${exportFormat === 'pdf' ? 'text-brand-600' : 'text-slate-400'}`} />
                     <div>
-                      <div className="text-xs font-bold text-navy-900">Laporan HTML (Cetak PDF)</div>
-                      <div className="text-[11px] text-slate-500">Siap dibuka &amp; dicetak (.html)</div>
+                      <div className="text-xs font-bold text-navy-900">Dokumen PDF (.pdf)</div>
+                      <div className="text-[11px] text-slate-500">Laporan resmi PDF siap bagikan</div>
                     </div>
                   </button>
 
@@ -945,8 +1136,8 @@ export const AnalyticsDashboardView: React.FC = () => {
                   >
                     <Table className={`w-5 h-5 ${exportFormat === 'xlsx' ? 'text-brand-600' : 'text-slate-400'}`} />
                     <div>
-                      <div className="text-xs font-bold text-navy-900">Spreadsheet CSV</div>
-                      <div className="text-[11px] text-slate-500">Rekap data CSV UTF-8 (.csv)</div>
+                      <div className="text-xs font-bold text-navy-900">Excel Workbook (.xlsx)</div>
+                      <div className="text-[11px] text-slate-500">Format standar Microsoft Excel</div>
                     </div>
                   </button>
                 </div>

@@ -183,6 +183,61 @@ class GeminiAIAdapter implements AIProviderInterface
         return [config('services.gemini.api_key', env('GEMINI_API_KEY')), false];
     }
 
+    /**
+     * Generate raster image via Google Gemini Imagen API.
+     */
+    public function generateImage(string $prompt, string $aspectRatio = '1:1', ?string $companyId = null): array
+    {
+        [$apiKey, $isByok] = $this->resolveApiKey(new AIPromptPayloadDTO(
+            systemInstruction: '',
+            userPrompt: $prompt,
+            modelCode: 'imagen-3.0-generate-002',
+            companyId: $companyId
+        ));
+
+        $isTesting = defined('PHPUNIT_COMPOSER_INSTALL') || app()->runningUnitTests() || app()->environment('testing');
+        if ($isTesting) {
+            $apiKey = $apiKey ?: 'test-gemini-key';
+        } elseif (empty($apiKey) || str_contains($apiKey, 'mock') || str_contains($apiKey, 'demo')) {
+            return ['success' => false, 'error' => 'API Key Google Gemini belum dikonfigurasi untuk membuat gambar AI.'];
+        }
+
+        $ratio = in_array($aspectRatio, ['1:1', '3:4', '4:3', '9:16', '16:9'], true) ? $aspectRatio : '1:1';
+        $endpoint = "{$this->baseUrl}/models/imagen-3.0-generate-002:predict?key={$apiKey}";
+
+        try {
+            $response = Http::timeout(90)->post($endpoint, [
+                'instances' => [['prompt' => $prompt]],
+                'parameters' => [
+                    'sampleCount' => 1,
+                    'aspectRatio' => $ratio,
+                ],
+            ]);
+
+            if (!$response->successful()) {
+                return ['success' => false, 'error' => $response->json('error.message', 'Gemini Imagen API call failed.')];
+            }
+
+            $pred = $response->json('predictions.0') ?? [];
+            $b64 = $pred['bytesBase64Encoded'] ?? null;
+            if (empty($b64)) {
+                return ['success' => false, 'error' => 'Gemini Imagen tidak mengembalikan data gambar.'];
+            }
+
+            return [
+                'success' => true,
+                'mime_type' => $pred['mimeType'] ?? 'image/png',
+                'binary' => base64_decode($b64),
+                'revised_prompt' => $prompt,
+                'provider_name' => 'gemini',
+                'model_used' => 'imagen-3.0-generate-002',
+                'is_byok' => $isByok,
+            ];
+        } catch (Exception $e) {
+            return ['success' => false, 'error' => $e->getMessage()];
+        }
+    }
+
     public function calculateCost(int $promptTokens, int $completionTokens, string $model): int
     {
         $multiplier = str_contains($model, 'pro') ? 2 : 1;

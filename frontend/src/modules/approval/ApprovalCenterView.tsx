@@ -11,6 +11,7 @@ import {
   RefreshCw
 } from 'lucide-react';
 import api from '../../services/api';
+import { notify } from '../../components/ui';
 
 interface ContentApproval {
   id: string;
@@ -141,7 +142,7 @@ export const ApprovalCenterView: React.FC = () => {
     if (!selectedApproval || !selectedApproval.post_id) return;
 
     if (action === 'revision_requested' && !reviewNotes.trim()) {
-      alert('Harap masukkan catatan revisi yang spesifik agar kreator tahu apa yang perlu diperbaiki.');
+      notify.warning('Harap masukkan catatan revisi yang spesifik agar kreator tahu apa yang perlu diperbaiki.');
       return;
     }
 
@@ -153,11 +154,12 @@ export const ApprovalCenterView: React.FC = () => {
       });
 
       if (res.data.success) {
+        notify.success('Keputusan approval berhasil disimpan.');
         setSelectedApproval(null);
         fetchApprovals();
       }
     } catch (err: any) {
-      alert(err.response?.data?.message || 'Gagal memproses keputusan approval.');
+      notify.error(err.response?.data?.message || 'Gagal memproses keputusan approval.');
     } finally {
       setIsReviewing(false);
     }
@@ -178,7 +180,7 @@ export const ApprovalCenterView: React.FC = () => {
         setNewComment('');
       }
     } catch (err: any) {
-      alert(err.response?.data?.message || 'Gagal mengirim komentar.');
+      notify.error(err.response?.data?.message || 'Gagal mengirim komentar.');
     } finally {
       setIsPostingComment(false);
     }

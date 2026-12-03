@@ -11,6 +11,7 @@ import {
   Copy
 } from 'lucide-react';
 import api from '../../services/api';
+import { Button, ConfirmDialog, Modal } from '../../components/ui';
 
 export const MediaLibraryView: React.FC = () => {
   const [assets, setAssets] = useState<any[]>([]);
@@ -21,6 +22,9 @@ export const MediaLibraryView: React.FC = () => {
   const [isLoading, setIsLoading] = useState(true);
   const [isUploading, setIsUploading] = useState(false);
   const [uploadFeedback, setUploadFeedback] = useState<string | null>(null);
+  const [confirmDeleteMediaId, setConfirmDeleteMediaId] = useState<string | null>(null);
+  const [folderModalOpen, setFolderModalOpen] = useState(false);
+  const [newFolderName, setNewFolderName] = useState('');
 
   const fileInputRef = useRef<HTMLInputElement>(null);
 
@@ -95,8 +99,12 @@ export const MediaLibraryView: React.FC = () => {
     }
   };
 
-  const handleDelete = async (id: string) => {
-    if (!window.confirm('Hapus media ini dari storage?')) return;
+  const handleDelete = (id: string) => {
+    setConfirmDeleteMediaId(id);
+  };
+
+  const executeDeleteMedia = async (id: string) => {
+    setConfirmDeleteMediaId(null);
     try {
       const res = await api.delete(`/media/${id}`);
       if (res.data.success) {
@@ -109,13 +117,19 @@ export const MediaLibraryView: React.FC = () => {
     }
   };
 
-  const handleCreateFolder = async () => {
-    const name = window.prompt('Masukkan nama folder baru:');
-    if (!name || !name.trim()) return;
+  const handleCreateFolder = () => {
+    setNewFolderName('');
+    setFolderModalOpen(true);
+  };
+
+  const submitCreateFolder = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!newFolderName.trim()) return;
     try {
-      const res = await api.post('/media/folders', { name: name.trim() });
+      const res = await api.post('/media/folders', { name: newFolderName.trim() });
       if (res.data.success) {
         setUploadFeedback(res.data.message || 'Folder berhasil dibuat.');
+        setFolderModalOpen(false);
         fetchFolders();
       }
     } catch (err: any) {
@@ -332,6 +346,42 @@ export const MediaLibraryView: React.FC = () => {
           })}
         </div>
       )}
+
+      <ConfirmDialog
+        open={Boolean(confirmDeleteMediaId)}
+        onClose={() => setConfirmDeleteMediaId(null)}
+        onConfirm={() => confirmDeleteMediaId && executeDeleteMedia(confirmDeleteMediaId)}
+        title="Hapus Aset Media?"
+        message="File media ini akan dihapus secara permanen dari object storage S3/MinIO."
+        confirmLabel="Ya, Hapus"
+        danger
+      />
+
+      <Modal
+        open={folderModalOpen}
+        onClose={() => setFolderModalOpen(false)}
+        title="Buat Folder Media Baru"
+        maxWidthClass="max-w-sm"
+      >
+        <form onSubmit={submitCreateFolder} className="space-y-4">
+          <div>
+            <label className="block text-xs font-bold text-slate-700 mb-1">Nama Folder</label>
+            <input
+              type="text"
+              required
+              autoFocus
+              value={newFolderName}
+              onChange={(e) => setNewFolderName(e.target.value)}
+              placeholder="Misal: Kampanye Q4"
+              className="w-full px-3 py-2 border border-slate-300 rounded-xl text-xs"
+            />
+          </div>
+          <div className="flex justify-end gap-2">
+            <Button variant="outline" onClick={() => setFolderModalOpen(false)}>Batal</Button>
+            <Button type="submit">Buat Folder</Button>
+          </div>
+        </form>
+      </Modal>
     </div>
   );
 };

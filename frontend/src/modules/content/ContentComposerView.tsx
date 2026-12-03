@@ -15,9 +15,13 @@ import {
   FileText,
   Trash2,
   Wand2,
-  Plus
+  Plus,
+  History,
+  Tag,
+  RotateCcw
 } from 'lucide-react';
 import api from '../../services/api';
+import { ConfirmDialog, Modal, notify } from '../../components/ui';
 import { ComposerSeedDraft } from '../../types';
 
 interface ContentComposerViewProps {
@@ -79,6 +83,28 @@ export const ContentComposerView: React.FC<ContentComposerViewProps> = ({
   const [isGeneratingAi, setIsGeneratingAi] = useState(false);
   const [feedback, setFeedback] = useState<{ type: 'success' | 'error'; message: string } | null>(null);
 
+  // Content metadata: Categories, Tags, Templates, Format, Provenance & Version History
+  const [contentFormat, setContentFormat] = useState<string>('post');
+  const [categories, setCategories] = useState<Array<{ id: string; name: string }>>([]);
+  const [selectedCategoryId, setSelectedCategoryId] = useState<string>('');
+  const [newCategoryName, setNewCategoryName] = useState<string>('');
+  const [tags, setTags] = useState<Array<{ id: string; name: string }>>([]);
+  const [selectedTagIds, setSelectedTagIds] = useState<string[]>([]);
+  const [newTagName, setNewTagName] = useState<string>('');
+  const [templates, setTemplates] = useState<Array<{ id: string; title: string; template_body: string; default_hashtags?: string[] }>>([]);
+  const [provenanceMetadata, setProvenanceMetadata] = useState<Record<string, any> | null>(null);
+  const [versionsModalOpen, setVersionsModalOpen] = useState(false);
+  const [postVersions, setPostVersions] = useState<any[]>([]);
+  const [loadingVersions, setLoadingVersions] = useState(false);
+
+  // Pinterest Board selection
+  const [pinterestBoards, setPinterestBoards] = useState<Array<{ id: string; name: string }>>([]);
+  const [selectedPinterestBoardId, setSelectedPinterestBoardId] = useState<string>('');
+
+  // Confirm dialogs (replaces window.confirm)
+  const [confirmDeletePostId, setConfirmDeletePostId] = useState<string | null>(null);
+  const [confirmPublishModalOpen, setConfirmPublishModalOpen] = useState<boolean>(false);
+
   const toLocalDateTimeInput = (isoString: string) => {
     const d = new Date(isoString);
     if (Number.isNaN(d.getTime())) return isoString.slice(0, 16);
@@ -112,6 +138,10 @@ export const ContentComposerView: React.FC<ContentComposerViewProps> = ({
     setMasterHashtags(Array.isArray(post.master_hashtags) ? post.master_hashtags.join(', ') : '');
     setScheduledAt(post.scheduled_at ? toLocalDateTimeInput(post.scheduled_at) : '');
     setSelectedMediaIds((post.media_assets || []).map((m: any) => m.id));
+    setContentFormat(post.content_format || 'post');
+    setSelectedCategoryId(post.category_id || '');
+    setSelectedTagIds((post.tags || []).map((t: any) => t.id));
+    setProvenanceMetadata(post.provenance_metadata && Object.keys(post.provenance_metadata).length > 0 ? post.provenance_metadata : null);
 
     const nextVariantCaptions: Record<string, string> = {
       instagram: '',
@@ -171,8 +201,34 @@ export const ContentComposerView: React.FC<ContentComposerViewProps> = ({
       }
     });
 
+    api.get('/content/categories').then((res) => {
+      if (res.data.success) setCategories(res.data.data || []);
+    }).catch(() => {});
+
+    api.get('/content/tags').then((res) => {
+      if (res.data.success) setTags(res.data.data || []);
+    }).catch(() => {});
+
+    api.get('/content/templates').then((res) => {
+      if (res.data.success) setTemplates(res.data.data || []);
+    }).catch(() => {});
+
     loadSavedPosts();
   }, []);
+
+  useEffect(() => {
+    if (!selectedBrandId || !selectedPlatforms.includes('pinterest')) return;
+    api.get(`/social/accounts?brand_id=${selectedBrandId}`).then((res) => {
+      const pinAcc = (res.data.data || []).find((a: any) => a.platform_code === 'pinterest' && a.connection_status === 'connected');
+      if (pinAcc) {
+        api.get(`/social/accounts/${pinAcc.id}/boards`).then((bRes) => {
+          if (bRes.data.success && Array.isArray(bRes.data.data)) {
+            setPinterestBoards(bRes.data.data);
+          }
+        }).catch(() => {});
+      }
+    }).catch(() => {});
+  }, [selectedBrandId, selectedPlatforms]);
 
   useEffect(() => {
     if (initialPostId) {
@@ -273,6 +329,11 @@ export const ContentComposerView: React.FC<ContentComposerViewProps> = ({
     setScheduledAt('');
     setSelectedMediaIds([]);
     setFirstComment('');
+    setContentFormat('post');
+    setSelectedCategoryId('');
+    setSelectedTagIds([]);
+    setProvenanceMetadata(null);
+    setSelectedPinterestBoardId('');
     setVariantCaptions({
       instagram: '',
       tiktok: '',
@@ -280,6 +341,8 @@ export const ContentComposerView: React.FC<ContentComposerViewProps> = ({
       facebook: '',
       youtube: '',
       telegram: '',
+      x: '',
+      pinterest: '',
     });
     setVariantHashtags({
       instagram: '',
@@ -288,8 +351,91 @@ export const ContentComposerView: React.FC<ContentComposerViewProps> = ({
       facebook: '',
       youtube: '',
       telegram: '',
+      x: '',
+      pinterest: '',
     });
     setFeedback(null);
+  };
+
+  const handleCreateCategory = async () => {
+    if (!newCategoryName.trim()) return;
+    try {
+      const res = await api.post('/content/categories', { name: newCategoryName.trim() });
+      if (res.data.success) {
+        setCategories((prev) => [...prev, res.data.data]);
+        setSelectedCategoryId(res.data.data.id);
+        setNewCategoryName('');
+        notify.success('Kategori konten ditambahkan.');
+      }
+    } catch (err: any) {
+      notify.error(err.response?.data?.message || 'Gagal menambah kategori.');
+    }
+  };
+
+  const handleCreateTag = async () => {
+    if (!newTagName.trim()) return;
+    try {
+      const res = await api.post('/content/tags', { name: newTagName.trim() });
+      if (res.data.success) {
+        setTags((prev) => [...prev, res.data.data]);
+        setSelectedTagIds((prev) => [...prev, res.data.data.id]);
+        setNewTagName('');
+        notify.success('Tag konten ditambahkan.');
+      }
+    } catch (err: any) {
+      notify.error(err.response?.data?.message || 'Gagal menambah tag.');
+    }
+  };
+
+  const handleSaveAsTemplate = async () => {
+    if (!masterCaption.trim()) {
+      notify.warning('Isi Master Caption terlebih dahulu sebelum menyimpan sebagai template.');
+      return;
+    }
+    try {
+      const res = await api.post('/content/templates', {
+        brand_id: selectedBrandId || null,
+        title: title.trim() || 'Template Konten',
+        template_body: masterCaption,
+        default_hashtags: parseHashtagsInput(masterHashtags),
+      });
+      if (res.data.success) {
+        setTemplates((prev) => [res.data.data, ...prev]);
+        notify.success('Template konten disimpan.');
+      }
+    } catch (err: any) {
+      notify.error(err.response?.data?.message || 'Gagal menyimpan template.');
+    }
+  };
+
+  const handleOpenVersions = async () => {
+    if (!editingPostId) return;
+    setVersionsModalOpen(true);
+    setLoadingVersions(true);
+    try {
+      const res = await api.get(`/content/posts/${editingPostId}/versions`);
+      if (res.data.success) {
+        setPostVersions(res.data.data || []);
+      }
+    } catch {
+      notify.error('Gagal memuat riwayat versi konten.');
+    } finally {
+      setLoadingVersions(false);
+    }
+  };
+
+  const handleRestoreVersion = async (versionId: string) => {
+    if (!editingPostId) return;
+    try {
+      const res = await api.post(`/content/posts/${editingPostId}/versions/${versionId}/restore`);
+      if (res.data.success && res.data.data) {
+        loadPostIntoEditor(res.data.data);
+        setVersionsModalOpen(false);
+        notify.success('Versi konten berhasil dipulihkan.');
+      }
+    } catch (err: any) {
+      notify.error(err.response?.data?.message || 'Gagal memulihkan versi konten.');
+    }
   };
 
   const togglePlatform = (code: string) => {
@@ -305,13 +451,21 @@ export const ContentComposerView: React.FC<ContentComposerViewProps> = ({
       const customTags = variantHashtags[code]?.trim()
         ? parseHashtagsInput(variantHashtags[code])
         : hashtagsArr;
+      const meta: Record<string, any> = {};
+      if (code === 'instagram' && firstComment.trim()) {
+        meta.first_comment = firstComment.trim();
+      }
+      if (code === 'pinterest' && selectedPinterestBoardId) {
+        meta.board_id = selectedPinterestBoardId;
+      }
+      if (code === 'pinterest' && title.trim()) {
+        meta.title = title.trim();
+      }
       return {
         platform_code: code,
         caption: variantCaptions[code] || masterCaption,
         hashtags: customTags,
-        specific_metadata: code === 'instagram' && firstComment.trim()
-          ? { first_comment: firstComment.trim() }
-          : {},
+        specific_metadata: meta,
       };
     });
 
@@ -333,6 +487,9 @@ export const ContentComposerView: React.FC<ContentComposerViewProps> = ({
 
     const payload = {
       brand_id: selectedBrandId,
+      category_id: selectedCategoryId || null,
+      tag_ids: selectedTagIds,
+      content_format: contentFormat,
       title: title || 'Kampanye Konten Baru',
       master_caption: masterCaption,
       master_hashtags: hashtagsArr,
@@ -363,19 +520,20 @@ export const ContentComposerView: React.FC<ContentComposerViewProps> = ({
     }
   };
 
-  const handleDeleteSavedPost = async (postId: string) => {
-    if (!window.confirm('Hapus draft/konten ini?')) return;
+  const executeDeleteSavedPost = async (postId: string) => {
     try {
       await api.delete(`/content/posts/${postId}`);
       if (editingPostId === postId) resetEditor();
       loadSavedPosts();
-      setFeedback({ type: 'success', message: 'Konten berhasil dihapus.' });
+      notify.success('Konten berhasil dihapus.');
     } catch (err: any) {
       setFeedback({ type: 'error', message: err.response?.data?.message || 'Gagal menghapus konten.' });
+    } finally {
+      setConfirmDeletePostId(null);
     }
   };
 
-  const handlePublishNow = async () => {
+  const handlePublishNow = () => {
     if (!selectedBrandId) {
       setFeedback({ type: 'error', message: 'Pilih brand terlebih dahulu.' });
       return;
@@ -384,11 +542,11 @@ export const ContentComposerView: React.FC<ContentComposerViewProps> = ({
       setFeedback({ type: 'error', message: 'Pilih minimal satu target platform sebelum menerbitkan.' });
       return;
     }
+    setConfirmPublishModalOpen(true);
+  };
 
-    if (!confirm('Apakah Anda yakin ingin mempublikasikan konten ini sekarang ke semua saluran resmi terhubung?')) {
-      return;
-    }
-
+  const executePublishNow = async () => {
+    setConfirmPublishModalOpen(false);
     setIsSubmitting(true);
     setFeedback(null);
 
@@ -419,6 +577,9 @@ export const ContentComposerView: React.FC<ContentComposerViewProps> = ({
 
       const postPayload = {
         brand_id: selectedBrandId,
+        category_id: selectedCategoryId || null,
+        tag_ids: selectedTagIds,
+        content_format: contentFormat,
         title: title || 'Publikasi Instan',
         master_caption: masterCaption,
         master_hashtags: hashtagsArr,
@@ -488,7 +649,7 @@ export const ContentComposerView: React.FC<ContentComposerViewProps> = ({
                 </button>
                 <button
                   type="button"
-                  onClick={() => handleDeleteSavedPost(p.id)}
+                  onClick={() => setConfirmDeletePostId(p.id)}
                   title="Hapus"
                   className="text-slate-400 hover:text-rose-600"
                 >
@@ -538,9 +699,31 @@ export const ContentComposerView: React.FC<ContentComposerViewProps> = ({
             </div>
 
             <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-100">
-              <span className="text-[11px] text-slate-500">
-                Ingin AI otomatis mengisi caption &amp; tagar untuk seluruh 6 platform?
-              </span>
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={handleSaveAsTemplate}
+                  className="px-3 py-1.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 text-xs font-bold flex items-center gap-1"
+                >
+                  <FileText className="w-3.5 h-3.5 text-brand-600" />
+                  <span>Simpan Template</span>
+                </button>
+                {editingPostId && (
+                  <button
+                    type="button"
+                    onClick={handleOpenVersions}
+                    className="px-3 py-1.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 text-xs font-bold flex items-center gap-1"
+                  >
+                    <History className="w-3.5 h-3.5 text-brand-600" />
+                    <span>Riwayat Versi</span>
+                  </button>
+                )}
+                {provenanceMetadata && (
+                  <span className="px-2.5 py-1 rounded-full bg-emerald-50 border border-emerald-200 text-emerald-700 text-[10px] font-bold">
+                    AI Provenance: {provenanceMetadata.provider || provenanceMetadata.source || 'AI'} {provenanceMetadata.model ? `(${provenanceMetadata.model})` : ''}
+                  </span>
+                )}
+              </div>
               <button
                 type="button"
                 onClick={handleAutoGenerateAllPlatforms}
@@ -548,8 +731,117 @@ export const ContentComposerView: React.FC<ContentComposerViewProps> = ({
                 className="px-3.5 py-1.5 rounded-xl bg-brand-50 border border-brand-200 text-brand-700 hover:bg-brand-100 text-xs font-bold flex items-center gap-1.5 disabled:opacity-50"
               >
                 <Wand2 className="w-3.5 h-3.5" />
-                <span>{isGeneratingAi ? 'Meracik AI...' : 'Auto-Racik AI Semua 6 Sosmed'}</span>
+                <span>{isGeneratingAi ? 'Meracik AI...' : 'Auto-Racik AI Semua Sosmed'}</span>
               </button>
+            </div>
+
+            {/* Format, Category, Tags & Templates Row */}
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-3 border-t border-slate-100">
+              <div>
+                <label className="block text-[11px] font-bold text-slate-600 uppercase mb-1">Format Konten</label>
+                <select
+                  value={contentFormat}
+                  onChange={(e) => setContentFormat(e.target.value)}
+                  className="w-full px-2.5 py-1.5 bg-slate-50 border border-slate-200 rounded-xl text-xs"
+                >
+                  <option value="post">Post Standar</option>
+                  <option value="carousel">Carousel Multi-Slide</option>
+                  <option value="article">Artikel / Thread</option>
+                  <option value="product_promo">Promosi Produk</option>
+                  <option value="short_video">Video Pendek (Reels/Shorts)</option>
+                </select>
+              </div>
+
+              <div>
+                <label className="block text-[11px] font-bold text-slate-600 uppercase mb-1">Kategori</label>
+                <div className="flex gap-1">
+                  <select
+                    value={selectedCategoryId}
+                    onChange={(e) => setSelectedCategoryId(e.target.value)}
+                    className="flex-1 px-2.5 py-1.5 bg-slate-50 border border-slate-200 rounded-xl text-xs"
+                  >
+                    <option value="">-- Tanpa Kategori --</option>
+                    {categories.map((c) => (
+                      <option key={c.id} value={c.id}>{c.name}</option>
+                    ))}
+                  </select>
+                  <input
+                    type="text"
+                    value={newCategoryName}
+                    onChange={(e) => setNewCategoryName(e.target.value)}
+                    onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); handleCreateCategory(); } }}
+                    placeholder="+Baru"
+                    className="w-16 px-2 py-1.5 bg-slate-50 border border-slate-200 rounded-xl text-xs"
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-[11px] font-bold text-slate-600 uppercase mb-1">Gunakan Template</label>
+                <select
+                  value=""
+                  onChange={(e) => {
+                    const tpl = templates.find((t) => t.id === e.target.value);
+                    if (tpl) {
+                      setTitle((prev) => prev || tpl.title);
+                      setMasterCaption(tpl.template_body);
+                      if (Array.isArray(tpl.default_hashtags) && tpl.default_hashtags.length > 0) {
+                        setMasterHashtags(tpl.default_hashtags.join(', '));
+                      }
+                      notify.info(`Template [${tpl.title}] diterapkan.`);
+                    }
+                  }}
+                  className="w-full px-2.5 py-1.5 bg-slate-50 border border-slate-200 rounded-xl text-xs"
+                >
+                  <option value="">-- Pilih Template ({templates.length}) --</option>
+                  {templates.map((tpl) => (
+                    <option key={tpl.id} value={tpl.id}>{tpl.title}</option>
+                  ))}
+                </select>
+              </div>
+            </div>
+
+            {/* Tags Picker */}
+            <div className="flex flex-wrap items-center gap-1.5 pt-2">
+              <span className="text-[11px] font-bold text-slate-500 flex items-center gap-1 mr-1">
+                <Tag className="w-3 h-3" /> Tags:
+              </span>
+              {tags.map((tg) => {
+                const active = selectedTagIds.includes(tg.id);
+                return (
+                  <button
+                    key={tg.id}
+                    type="button"
+                    onClick={() =>
+                      setSelectedTagIds((prev) =>
+                        active ? prev.filter((id) => id !== tg.id) : [...prev, tg.id]
+                      )
+                    }
+                    className={`px-2 py-0.5 rounded-full text-[11px] font-semibold border ${
+                      active ? 'bg-brand-600 text-white border-brand-600' : 'bg-slate-50 text-slate-600 border-slate-200'
+                    }`}
+                  >
+                    {tg.name}
+                  </button>
+                );
+              })}
+              <div className="flex items-center gap-1 ml-1">
+                <input
+                  type="text"
+                  value={newTagName}
+                  onChange={(e) => setNewTagName(e.target.value)}
+                  onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); handleCreateTag(); } }}
+                  placeholder="Tambah tag..."
+                  className="w-24 px-2 py-0.5 bg-slate-50 border border-slate-200 rounded-lg text-[11px]"
+                />
+                <button
+                  type="button"
+                  onClick={handleCreateTag}
+                  className="px-2 py-0.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-[11px] font-bold text-slate-700"
+                >
+                  +
+                </button>
+              </div>
             </div>
 
           {/* Platform Selector Buttons */}
@@ -703,6 +995,34 @@ export const ContentComposerView: React.FC<ContentComposerViewProps> = ({
                       placeholder="Misal: Cek tautan produk resmi di bio kami!"
                       className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs focus:outline-none focus:ring-2 focus:ring-brand-500"
                     />
+                  </div>
+                )}
+
+                {activeVariantTab === 'pinterest' && (
+                  <div className="mt-3">
+                    <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1">
+                      Target Pinterest Board
+                    </label>
+                    {pinterestBoards.length > 0 ? (
+                      <select
+                        value={selectedPinterestBoardId}
+                        onChange={(e) => setSelectedPinterestBoardId(e.target.value)}
+                        className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs focus:outline-none focus:ring-2 focus:ring-brand-500"
+                      >
+                        <option value="">-- Gunakan Default Board Akun --</option>
+                        {pinterestBoards.map((b) => (
+                          <option key={b.id} value={b.id}>{b.name}</option>
+                        ))}
+                      </select>
+                    ) : (
+                      <input
+                        type="text"
+                        value={selectedPinterestBoardId}
+                        onChange={(e) => setSelectedPinterestBoardId(e.target.value)}
+                        placeholder="Masukkan Pinterest Board ID (atau hubungkan akun Pinterest)"
+                        className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs focus:outline-none focus:ring-2 focus:ring-brand-500"
+                      />
+                    )}
                   </div>
                 )}
               </div>
@@ -1087,6 +1407,65 @@ export const ContentComposerView: React.FC<ContentComposerViewProps> = ({
         })()}
       </div>
       </div>
+
+      {/* Confirm Delete Post Dialog */}
+      <ConfirmDialog
+        open={Boolean(confirmDeletePostId)}
+        onClose={() => setConfirmDeletePostId(null)}
+        onConfirm={() => confirmDeletePostId && executeDeleteSavedPost(confirmDeletePostId)}
+        title="Hapus Konten?"
+        message="Draft atau postingan ini akan dihapus permanen dari workspace Anda."
+        confirmLabel="Ya, Hapus"
+        danger
+      />
+
+      {/* Confirm Publish Now Dialog */}
+      <ConfirmDialog
+        open={confirmPublishModalOpen}
+        onClose={() => setConfirmPublishModalOpen(false)}
+        onConfirm={executePublishNow}
+        title="Terbitkan Konten Sekarang?"
+        message="Konten ini akan langsung dikirim ke antrean publikasi pada semua akun media sosial resmi yang dipilih dan terhubung."
+        confirmLabel="Ya, Terbitkan"
+      />
+
+      {/* Version History & Restore Modal */}
+      <Modal
+        open={versionsModalOpen}
+        onClose={() => setVersionsModalOpen(false)}
+        title="Riwayat Versi Konten"
+        maxWidthClass="max-w-lg"
+      >
+        {loadingVersions ? (
+          <p className="text-xs text-slate-500 py-6 text-center">Memuat riwayat versi...</p>
+        ) : postVersions.length === 0 ? (
+          <p className="text-xs text-slate-500 py-6 text-center">Belum ada snapshot versi sebelumnya untuk konten ini.</p>
+        ) : (
+          <div className="divide-y divide-slate-100 max-h-96 overflow-y-auto">
+            {postVersions.map((ver: any) => (
+              <div key={ver.id} className="py-3 flex items-start justify-between gap-3">
+                <div className="min-w-0">
+                  <div className="text-xs font-bold text-navy-900">
+                    Versi #{ver.version_number} &bull; {ver.title || 'Tanpa Judul'}
+                  </div>
+                  <p className="text-[11px] text-slate-600 line-clamp-2 mt-0.5">{ver.master_caption}</p>
+                  <div className="text-[10px] text-slate-400 mt-1">
+                    {ver.change_reason || 'Update'} &bull; {new Date(ver.created_at).toLocaleString('id-ID')}
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => handleRestoreVersion(ver.id)}
+                  className="shrink-0 px-2.5 py-1 rounded-lg bg-brand-50 hover:bg-brand-100 text-brand-700 text-[11px] font-bold flex items-center gap-1"
+                >
+                  <RotateCcw className="w-3 h-3" />
+                  <span>Pulihkan</span>
+                </button>
+              </div>
+            ))}
+          </div>
+        )}
+      </Modal>
     </div>
   );
 };

@@ -266,7 +266,18 @@ class AnalyticsReportingTest extends TestCase
         ])->get("/api/v1/analytics/reports/{$reportId}/download");
 
         $downloadResponse->assertStatus(200);
-        $this->assertStringContainsString('text/html', $downloadResponse->headers->get('Content-Type'));
+        $this->assertStringContainsString('application/pdf', (string) $downloadResponse->headers->get('Content-Type'));
+        $this->assertStringStartsWith('%PDF-', $downloadResponse->streamedContent());
+
+        // 3. Direct XLSX Export
+        $xlsxResponse = $this->withHeaders([
+            'Authorization' => "Bearer {$this->token}",
+            'X-Company-ID' => $this->companyA->id,
+        ])->post('/api/v1/analytics/export/excel');
+
+        $xlsxResponse->assertStatus(200);
+        $this->assertStringContainsString('spreadsheetml.sheet', (string) $xlsxResponse->headers->get('Content-Type'));
+        $this->assertStringStartsWith('PK', $xlsxResponse->streamedContent());
     }
 
     public function test_sync_now_triggers_official_platform_sync(): void

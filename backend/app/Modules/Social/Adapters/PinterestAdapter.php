@@ -148,6 +148,35 @@ class PinterestAdapter implements SocialPublisherInterface
         return false;
     }
 
+    /**
+     * Fetch user's Pinterest boards via Pinterest v5 API.
+     */
+    public function listBoards(SocialAccount $account): array
+    {
+        $token = $account->token?->getAccessToken();
+        if (!$token) {
+            return [];
+        }
+
+        try {
+            $res = Http::withToken($token)->get("{$this->apiBase}/boards", [
+                'page_size' => 50,
+            ]);
+
+            if (!$res->successful()) {
+                return [];
+            }
+
+            return collect($res->json('items', []))->map(fn ($b) => [
+                'id' => $b['id'] ?? '',
+                'name' => $b['name'] ?? 'Untitled Board',
+                'privacy' => $b['privacy'] ?? 'PUBLIC',
+            ])->filter(fn ($b) => $b['id'] !== '')->values()->all();
+        } catch (\Throwable) {
+            return [];
+        }
+    }
+
     protected function logError(SocialAccount $account, string $action, int $statusCode, ?array $payload): void
     {
         IntegrationLog::create([

@@ -2,10 +2,18 @@
 
 namespace App\Modules\AI\Services;
 
+use App\Modules\AI\Adapters\GeminiAIAdapter;
+use App\Modules\AI\Adapters\OpenAIAdapter;
+use App\Modules\AI\Jobs\AnalyzeVideoContentJob;
 use App\Modules\AI\Models\AiAgent;
+use App\Modules\AI\Models\CompanyAiProvider;
 use App\Modules\Brand\Models\Brand;
+use App\Modules\Media\Models\MediaAsset;
+use Carbon\Carbon;
 use Exception;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 
 class AIGenerationService
@@ -397,6 +405,73 @@ PROMPT;
         ];
     }
 
+    /**
+     * Generate raster image directly via tenant's active AI image provider (DALL-E 3 or Gemini Imagen).
+     */
+    public function generateImage(string $companyId, string $userId, array $params): array
+    {
+        $prompt = trim((string) ($params['prompt'] ?? ''));
+        $aspectRatio = (string) ($params['aspect_ratio'] ?? '1:1');
+        $saveToLibrary = (bool) ($params['save_to_media_library'] ?? true);
+        $preferredProvider = strtolower((string) ($params['provider'] ?? ''));
+
+        if ($preferredProvider === '') {
+            $defaultProvider = CompanyAiProvider::where('company_id', $companyId)
+                ->where('is_active', true)
+                ->orderByDesc('is_default')
+                ->first();
+            $preferredProvider = strtolower($defaultProvider?->provider_name ?? 'openai');
+        }
+
+        $gen = $preferredProvider === 'gemini'
+            ? (new GeminiAIAdapter())->generateImage($prompt, $aspectRatio, $companyId)
+            : (new OpenAIAdapter())->generateImage($prompt, $aspectRatio, $companyId);
+
+        if (empty($gen['success']) || empty($gen['binary'])) {
+            throw new Exception($gen['error'] ?? 'Gagal menghasilkan gambar dari AI Provider.');
+        }
+
+        $binary = $gen['binary'];
+        $assetData = null;
+        $imageUrl = 'data:' . ($gen['mime_type'] ?? 'image/png') . ';base64,' . base64_encode($binary);
+
+        if ($saveToLibrary) {
+            try {
+                $assetId = (string) Str::uuid();
+                $s3Path = "originals/{$assetId}.png";
+                $disk = Storage::disk('s3');
+                if ($disk->put($s3Path, $binary)) {
+                    $publicUrl = $disk->url($s3Path);
+                    $asset = MediaAsset::create([
+                        'id' => $assetId,
+                        'company_id' => $companyId,
+                        'original_filename' => 'ai-generated-' . substr($assetId, 0, 8) . '.png',
+                        'mime_type' => $gen['mime_type'] ?? 'image/png',
+                        'file_size_bytes' => strlen($binary),
+                        'file_hash_sha256' => hash('sha256', $binary),
+                        'original_file_url' => $publicUrl,
+                        'processed_file_url' => $publicUrl,
+                        'thumbnail_url' => $publicUrl,
+                        'processing_status' => 'ready',
+                    ]);
+                    $imageUrl = $publicUrl;
+                    $assetData = $asset;
+                }
+            } catch (\Throwable) {
+                // Keep base64 data URI fallback if S3 is unavailable in unit test
+            }
+        }
+
+        return [
+            'image_url' => $imageUrl,
+            'revised_prompt' => $gen['revised_prompt'] ?? $prompt,
+            'provider_name' => $gen['provider_name'] ?? $preferredProvider,
+            'model_used' => $gen['model_used'] ?? 'dall-e-3',
+            'is_byok' => (bool) ($gen['is_byok'] ?? false),
+            'media_asset' => $assetData,
+        ];
+    }
+
     public function generateFromUrl(string $companyId, string $userId, array $params): array
     {
         $brand = Brand::where('company_id', $companyId)->with('guidelines')->findOrFail($params['brand_id']);
@@ -475,11 +550,12 @@ PROMPT;
         ];
     }
 
-    public function generateFromVideo(string $companyId, string $userId, array $params, $videoFile): array
+    /**
+     * Dispatch asynchronous FFmpeg + AI analysis job onto Horizon queue (non-blocking HTTP).
+     */
+    public function dispatchVideoAnalysisJob(string $companyId, string $userId, array $params, $videoFile): array
     {
-        $brand = Brand::where('company_id', $companyId)->with('guidelines')->findOrFail($params['brand_id']);
-        $agent = $this->resolveAgent($companyId, $params['agent_id'] ?? null);
-        $language = $params['language'] ?? $agent?->language ?? 'id';
+        Brand::where('company_id', $companyId)->findOrFail($params['brand_id']);
 
         if (!$videoFile || !$videoFile->isValid()) {
             throw new Exception('File video tidak valid atau gagal diunggah.');
@@ -487,77 +563,40 @@ PROMPT;
 
         $tempDir = storage_path('app/temp_media');
         if (!is_dir($tempDir)) {
-            @mkdir($tempDir, 0777, true);
+            @mkdir($tempDir, 0775, true);
         }
 
         $extension = $videoFile->getClientOriginalExtension() ?: 'mp4';
         $originalFilename = $videoFile->getClientOriginalName();
-        $uniqueId = (string) Str::uuid();
-        $videoTempPath = $tempDir . '/' . $uniqueId . '.' . $extension;
-        $audioTempPath = $tempDir . '/' . $uniqueId . '.mp3';
+        $jobId = (string) Str::uuid();
+        $videoTempPath = $tempDir . '/studio_' . $jobId . '.' . $extension;
 
         $videoFile->move($tempDir, basename($videoTempPath));
 
-        $audioBase64 = null;
-        $durationSeconds = 0;
+        $initialPayload = [
+            'job_id' => $jobId,
+            'status' => 'queued',
+            'progress_pct' => 5,
+            'filename' => $originalFilename,
+            'updated_at' => Carbon::now()->toIso8601String(),
+        ];
 
-        try {
-            $ffmpegCmd = sprintf(
-                'ffmpeg -i %s -vn -ar 16000 -ac 1 -b:a 64k -y %s 2>&1',
-                escapeshellarg($videoTempPath),
-                escapeshellarg($audioTempPath)
-            );
-            @exec($ffmpegCmd);
+        Cache::put(AnalyzeVideoContentJob::cacheKey($companyId, $jobId), $initialPayload, now()->addHours(24));
 
-            $ffprobeCmd = sprintf(
-                'ffprobe -v error -show_entries format=duration -of default=noprint_wrappers=1:nokey=1 %s 2>&1',
-                escapeshellarg($videoTempPath)
-            );
-            $probeOutput = trim(@shell_exec($ffprobeCmd) ?? '');
-            if (is_numeric($probeOutput)) {
-                $durationSeconds = (int) round((float) $probeOutput);
-            }
+        AnalyzeVideoContentJob::dispatch(
+            jobId: $jobId,
+            companyId: $companyId,
+            userId: $userId,
+            videoPath: $videoTempPath,
+            originalFilename: $originalFilename,
+            params: $params
+        );
 
-            if (file_exists($audioTempPath) && filesize($audioTempPath) > 0 && filesize($audioTempPath) <= 15 * 1024 * 1024) {
-                $audioBase64 = base64_encode(file_get_contents($audioTempPath));
-            }
+        return $initialPayload;
+    }
 
-            $systemPrompt = $this->buildSystemInstruction($companyId, $brand, $language, null, $agent);
-            $userPrompt = <<<PROMPT
-Analisis video berjudul "{$originalFilename}" (durasi ~{$durationSeconds} detik) dan buat JSON berisi: video_summary, viral_hook, key_timestamps, social_posts (instagram, facebook, youtube, tiktok, linkedin, telegram, x, pinterest), dan trending_hashtags.
-PROMPT;
-
-            $inlineMedia = $audioBase64 ? [
-                'mime_type' => 'audio/mp3',
-                'data' => $audioBase64,
-            ] : null;
-
-            $params['model'] = $params['model'] ?? 'gemini-2.0-flash';
-            $exec = $this->executePrompt($companyId, $userId, 'video_content_generator', $systemPrompt, $userPrompt, $params, $agent, 0.7, $inlineMedia);
-            $structured = $exec['result']->structuredData ?? [];
-
-            return [
-                'filename' => $originalFilename,
-                'duration_seconds' => $durationSeconds,
-                'video_summary' => $structured['video_summary'] ?? '',
-                'viral_hook' => $structured['viral_hook'] ?? '',
-                'key_timestamps' => $structured['key_timestamps'] ?? [],
-                'social_posts' => $structured['social_posts'] ?? [],
-                'trending_hashtags' => $structured['trending_hashtags'] ?? [],
-                'credits_used' => $exec['metering']['credits_used'],
-                'remaining_credits' => $exec['metering']['remaining_credits'],
-                'estimated_cost_usd' => $exec['estimated_cost_usd'],
-                'provider_name' => $exec['provider_name'],
-                'model_used' => $exec['model_used'],
-                'is_byok' => $exec['result']->isByok,
-            ];
-        } finally {
-            if (file_exists($videoTempPath)) {
-                @unlink($videoTempPath);
-            }
-            if (file_exists($audioTempPath)) {
-                @unlink($audioTempPath);
-            }
-        }
+    public function getVideoAnalysisStatus(string $companyId, string $jobId): ?array
+    {
+        return Cache::get(AnalyzeVideoContentJob::cacheKey($companyId, $jobId));
     }
 }

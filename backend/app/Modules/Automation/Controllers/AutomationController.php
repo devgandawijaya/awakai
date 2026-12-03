@@ -4,6 +4,7 @@ namespace App\Modules\Automation\Controllers;
 
 use App\Core\Responses\ApiResponse;
 use App\Http\Controllers\Controller;
+use App\Modules\Automation\Models\Automation;
 use App\Modules\Automation\Requests\StoreAutomationRequest;
 use App\Modules\Automation\Services\AutomationService;
 use Exception;
@@ -35,6 +36,8 @@ class AutomationController extends Controller
     public function update(StoreAutomationRequest $request, string $id): JsonResponse
     {
         $companyId = app('current_company_id');
+        $existing = Automation::where('company_id', $companyId)->findOrFail($id);
+        $this->authorize('update', $existing);
         $automation = $this->automationService->update($companyId, $id, $request->user()?->id, $request->validated());
         return ApiResponse::success($automation, 'Otomatisasi AI berhasil diperbarui.');
     }
@@ -42,6 +45,8 @@ class AutomationController extends Controller
     public function destroy(Request $request, string $id): JsonResponse
     {
         $companyId = app('current_company_id');
+        $existing = Automation::where('company_id', $companyId)->findOrFail($id);
+        $this->authorize('delete', $existing);
         $this->automationService->delete($companyId, $id, $request->user()?->id);
         return ApiResponse::success(null, 'Otomatisasi AI berhasil dihapus.');
     }

@@ -201,6 +201,30 @@ class AIController extends Controller
     }
 
     /**
+     * Generate actual raster AI image via DALL-E 3 / Gemini Imagen.
+     * POST /api/v1/ai/generate/image
+     */
+    public function generateImage(Request $request): JsonResponse
+    {
+        $validated = $request->validate([
+            'prompt' => ['required', 'string', 'max:2000'],
+            'aspect_ratio' => ['nullable', 'string', 'in:1:1,16:9,9:16,4:3,3:4'],
+            'provider' => ['nullable', 'string', 'in:openai,gemini'],
+            'save_to_media_library' => ['nullable', 'boolean'],
+        ]);
+
+        $companyId = app('current_company_id');
+        $userId = auth()->id();
+
+        try {
+            $result = $this->aiService->generateImage($companyId, $userId, $validated);
+            return ApiResponse::success($result, 'Gambar AI berhasil dibuat.');
+        } catch (Exception $e) {
+            return ApiResponse::error($e->getMessage(), null, 400);
+        }
+    }
+
+    /**
      * Generate structured content from web URL.
      * POST /api/v1/ai/generate/from-url
      */
@@ -218,7 +242,7 @@ class AIController extends Controller
     }
 
     /**
-     * Generate structured content from uploaded local video.
+     * Dispatch asynchronous video content analysis job onto Horizon queue.
      * POST /api/v1/ai/generate/from-video
      */
     public function generateFromVideo(GenerateFromVideoRequest $request): JsonResponse
@@ -227,15 +251,31 @@ class AIController extends Controller
         $userId = auth()->id();
 
         try {
-            $result = $this->aiService->generateFromVideo(
+            $job = $this->aiService->dispatchVideoAnalysisJob(
                 $companyId,
                 $userId,
                 $request->validated(),
                 $request->file('video')
             );
-            return ApiResponse::success($result, 'Konten video berhasil dianalisis dan diracik.');
+            return ApiResponse::success($job, 'Video masuk antrean analisis asinkron AI Studio.', 202);
         } catch (Exception $e) {
             return ApiResponse::error($e->getMessage(), null, 400);
         }
+    }
+
+    /**
+     * Poll status and result of asynchronous AI Studio video analysis job.
+     * GET /api/v1/ai/video-jobs/{jobId}
+     */
+    public function videoJobStatus(string $jobId): JsonResponse
+    {
+        $companyId = app('current_company_id');
+        $status = $this->aiService->getVideoAnalysisStatus($companyId, $jobId);
+
+        if (!$status) {
+            return ApiResponse::notFound('Job analisis video tidak ditemukan atau sudah kedaluwarsa.');
+        }
+
+        return ApiResponse::success($status, 'Status analisis video AI berhasil dimuat.');
     }
 }

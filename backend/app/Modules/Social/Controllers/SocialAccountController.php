@@ -4,6 +4,7 @@ namespace App\Modules\Social\Controllers;
 
 use App\Core\Responses\ApiResponse;
 use App\Http\Controllers\Controller;
+use App\Modules\Social\Adapters\PinterestAdapter;
 use App\Modules\Social\Models\SocialAccount;
 use App\Modules\Social\Requests\ConnectTelegramRequest;
 use App\Modules\Social\Services\SocialAccountService;
@@ -61,9 +62,27 @@ class SocialAccountController extends Controller
     public function healthCheck(string $id): JsonResponse
     {
         $account = SocialAccount::findOrFail($id);
+        $this->authorize('view', $account);
         $result = $this->accountService->healthCheck($account);
 
         return ApiResponse::success($result, 'Account connection health check completed.');
+    }
+
+    /**
+     * List Pinterest boards for a connected Pinterest account.
+     * GET /api/v1/social/accounts/{id}/boards
+     */
+    public function boards(string $id): JsonResponse
+    {
+        $account = SocialAccount::with('platform')->findOrFail($id);
+        $this->authorize('view', $account);
+
+        if (strtolower($account->platform?->code ?? '') !== 'pinterest') {
+            return ApiResponse::success([], 'Platform tidak menggunakan board.');
+        }
+
+        $boards = (new PinterestAdapter())->listBoards($account);
+        return ApiResponse::success($boards, 'Daftar board Pinterest berhasil dimuat.');
     }
 
     /**
@@ -73,6 +92,7 @@ class SocialAccountController extends Controller
     public function destroy(string $id): JsonResponse
     {
         $account = SocialAccount::findOrFail($id);
+        $this->authorize('delete', $account);
         $this->accountService->disconnect($account);
 
         return ApiResponse::success(null, 'Social account disconnected successfully.');

@@ -331,4 +331,41 @@ class SuperAdminService
 
         return $query->paginate((int) ($filters['per_page'] ?? 25));
     }
+
+    /**
+     * Retry a failed or stalled publishing job from Super Admin control plane.
+     */
+    public function retryQueueJob(string $jobId): PublishingJob
+    {
+        $job = PublishingJob::withoutGlobalScopes()->findOrFail($jobId);
+        $job->update([
+            'status' => 'queued',
+            'attempt_count' => 0,
+            'error_message' => null,
+            'completed_at' => null,
+            'scheduled_at' => Carbon::now(),
+        ]);
+
+        $queueName = $job->queue_name ?: 'publish-' . strtolower($job->socialAccount?->platform?->code ?? 'instagram');
+        \App\Modules\Publishing\Jobs\PublishToSocialPlatformJob::dispatch($job->id)
+            ->onQueue($queueName);
+
+        return $job->fresh(['company:id,name', 'socialAccount:id,account_name,platform_id', 'post:id,title']);
+    }
+
+    public function getSystemSettings(): array
+    {
+        return \App\Modules\Admin\Models\SystemSetting::orderBy('key')->get()->toArray();
+    }
+
+    public function updateSystemSetting(string $key, mixed $value, ?string $description = null): \App\Modules\Admin\Models\SystemSetting
+    {
+        return \App\Modules\Admin\Models\SystemSetting::updateOrCreate(
+            ['key' => $key],
+            [
+                'value' => is_array($value) ? $value : ['val' => $value],
+                'description' => $description,
+            ]
+        );
+    }
 }

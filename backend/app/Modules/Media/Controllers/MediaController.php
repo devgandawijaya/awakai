@@ -3,13 +3,13 @@
 namespace App\Modules\Media\Controllers;
 
 use App\Core\Responses\ApiResponse;
+use App\Http\Controllers\Controller;
 use App\Modules\Billing\Services\QuotaEnforcementService;
 use App\Modules\Media\Models\MediaAsset;
 use App\Modules\Media\Models\MediaFolder;
 use App\Modules\Media\Services\MediaUploadService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
-use Illuminate\Routing\Controller;
 use Illuminate\Support\Facades\App;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
@@ -78,6 +78,7 @@ class MediaController extends Controller
     public function show(string $id): JsonResponse
     {
         $asset = MediaAsset::findOrFail($id);
+        $this->authorize('view', $asset);
 
         return ApiResponse::success(
             data: $asset,
@@ -89,6 +90,7 @@ class MediaController extends Controller
     {
         $companyId = App::make('current_company_id');
         $asset = MediaAsset::findOrFail($id);
+        $this->authorize('delete', $asset);
 
         if (DB::table('content_post_media')->where('media_asset_id', $asset->id)->exists()) {
             return ApiResponse::error(

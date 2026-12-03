@@ -160,6 +160,7 @@ Route::prefix('v1')->group(function () {
                 Route::get('/oauth/{platform}/redirect', [SocialOAuthController::class, 'redirect']);
                 Route::get('/accounts', [SocialAccountController::class, 'index']);
                 Route::post('/accounts/telegram', [SocialAccountController::class, 'connectTelegram'])->middleware('tenant.quota:social_accounts');
+                Route::get('/accounts/{id}/boards', [SocialAccountController::class, 'boards']);
                 Route::post('/accounts/{id}/health-check', [SocialAccountController::class, 'healthCheck']);
                 Route::delete('/accounts/{id}', [SocialAccountController::class, 'destroy']);
                 Route::get('/guides', [SocialAccountController::class, 'guides']);
@@ -184,8 +185,10 @@ Route::prefix('v1')->group(function () {
                 Route::post('/generate/repurpose', [AIController::class, 'repurpose']);
                 Route::post('/generate/rewrite', [AIController::class, 'generateRewrite']);
                 Route::post('/generate/image-prompt', [AIController::class, 'generateImagePrompt']);
+                Route::post('/generate/image', [AIController::class, 'generateImage']);
                 Route::post('/generate/from-url', [AIController::class, 'generateFromUrl']);
                 Route::post('/generate/from-video', [AIController::class, 'generateFromVideo']);
+                Route::get('/video-jobs/{jobId}', [AIController::class, 'videoJobStatus']);
                 Route::get('/models', [AIController::class, 'models']);
                 Route::get('/credits', [AIController::class, 'credits']);
 
@@ -307,6 +310,9 @@ Route::prefix('v1')->group(function () {
             Route::put('/cms/sections/{key}', [AdminController::class, 'updateCmsSection']);
             Route::get('/audit-logs', [AdminController::class, 'auditLogs']);
             Route::get('/queue-jobs', [AdminController::class, 'queueJobs']);
+            Route::post('/queue-jobs/{id}/retry', [AdminController::class, 'retryQueueJob']);
+            Route::get('/system-settings', [AdminController::class, 'systemSettings']);
+            Route::put('/system-settings', [AdminController::class, 'updateSystemSetting']);
         });
     });
 });

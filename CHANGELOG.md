@@ -2,6 +2,14 @@
 
 All notable architectural and feature updates to **AwakAi** are documented here.
 
+## [2.1.0] - 2026-12-03
+### Added & Improved
+- **Per-Company AI Credits & OAuth Credentials**: Initial tenant AI credit balance starts at `0` (`unconnected`) until company AI provider is connected; OAuth client credentials scoped cleanly per company (`integration_credentials.company_id`).
+- **Asynchronous Video-to-Content & Whisper STT**: Replaced synchronous HTTP FFmpeg execution in `POST /api/v1/ai/generate/from-video` with `AnalyzeVideoContentJob` (`202 Accepted` + `GET /api/v1/ai/video-jobs/{jobId}`), plus OpenAI Whisper (`/v1/audio/transcriptions`) support across Video Clipper & Video Studio.
+- **AI Image Generation & Binary Exports**: Added `POST /api/v1/ai/generate/image` (DALL-E 3 / Gemini Imagen with optional Media Library storage), real binary PDF export (`dompdf/dompdf`), and native OOXML `.xlsx` export (`ZipArchive`).
+- **Social & Policy Completeness**: Added X media upload (`upload.twitter.com`), Pinterest Boards listing (`GET /api/v1/social/accounts/{id}/boards`), real Laravel `PasswordResetMail` & `TeamInvitationMail` notifications, and full Policy authorization (`AutomationPolicy`, `SocialAccountPolicy`, `ContentStrategyPolicy`).
+- **Frontend UI Completeness & Cleanup**: Wired Account Comparison, AI Insights, metric availability badges, Content Categories/Tags/Templates/Versioning/Provenance, Pinterest board selection, Super Admin Queue Retry / Audit Logs / System Settings tabs; eliminated all 26 native browser `alert`/`confirm`/`prompt` calls; removed unused dependencies (`predis/predis`, `@tanstack/react-query`, `clsx`, `tailwind-merge`) and enabled PHP OPcache + `realpath_cache`.
+
 ## [2.0.0] - 2026-12-01
 ### Added
 - **PHP 8.3 Runtime**: Upgraded `infrastructure/docker/backend/Dockerfile` (`php:8.3-fpm-alpine`) and `backend/composer.json` (`^8.3`).

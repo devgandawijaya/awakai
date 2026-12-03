@@ -2,6 +2,7 @@
 
 namespace App\Modules\VideoClipper\Jobs;
 
+use App\Modules\AI\Adapters\OpenAIAdapter;
 use App\Modules\AI\Services\AIRouterService;
 use App\Modules\VideoClipper\Models\VideoClip;
 use App\Modules\VideoClipper\Models\VideoClipJob;
@@ -82,7 +83,8 @@ class ProcessVideoClipJob implements ShouldQueue
                 $aiRouter,
                 $duration,
                 $sceneTimestamps,
-                $audioBase64
+                $audioBase64,
+                file_exists($audioPath) ? $audioPath : null
             );
 
             $job->update([
@@ -223,11 +225,28 @@ class ProcessVideoClipJob implements ShouldQueue
         AIRouterService $aiRouter,
         float $duration,
         array $sceneTimestamps,
-        ?string $audioBase64
+        ?string $audioBase64,
+        ?string $audioPath = null
     ): array {
         $sceneHint = !empty($sceneTimestamps) ? implode(', ', array_slice($sceneTimestamps, 0, 20)) : 'none';
+
+        // Try OpenAI Whisper STT when audio file is extracted so OpenAI/Claude tenants also get accurate timestamped subtitles
+        $whisperText = '';
+        $whisperSegments = [];
+        if ($audioPath && file_exists($audioPath)) {
+            $whisperRes = (new OpenAIAdapter())->transcribeAudio($audioPath, $job->company_id);
+            if (!empty($whisperRes['success'])) {
+                $whisperText = (string) ($whisperRes['text'] ?? '');
+                $whisperSegments = $whisperRes['segments'] ?? [];
+            }
+        }
+
+        $transcriptHint = !empty($whisperSegments)
+            ? "\nActual Whisper STT segments JSON:\n" . json_encode(array_slice($whisperSegments, 0, 80))
+            : '';
+
         $prompt = <<<PROMPT
-Analyze this video (duration: {$duration}s, filename: "{$job->source_filename}", detected scene changes at seconds: [{$sceneHint}]).
+Analyze this video (duration: {$duration}s, filename: "{$job->source_filename}", detected scene changes at seconds: [{$sceneHint}]).{$transcriptHint}
 Produce:
 1. "transcript_text": full transcript summary
 2. "transcript_segments": array of {"start": float, "end": float, "text": string}
@@ -237,22 +256,23 @@ Return valid JSON only.
 PROMPT;
 
         try {
+            $useInlineAudio = empty($whisperSegments) && $audioBase64;
             $exec = $aiRouter->execute(
                 companyId: $job->company_id,
                 userId: $job->user_id,
                 featureType: 'video_clipper',
                 systemInstruction: 'You are an expert short-form video editor and speech-to-text highlight analyst.',
                 userPrompt: $prompt,
-                requestedModel: 'gemini-2.0-flash',
+                requestedModel: $useInlineAudio ? 'gemini-2.0-flash' : null,
                 requireJson: true,
-                inlineMedia: $audioBase64 ? ['mime_type' => 'audio/mp3', 'data' => $audioBase64] : null
+                inlineMedia: $useInlineAudio ? ['mime_type' => 'audio/mp3', 'data' => $audioBase64] : null
             );
 
             $data = $exec['result']->structuredData ?? [];
             if (!empty($data['highlights'])) {
                 return [
-                    'transcript_text' => (string) ($data['transcript_text'] ?? ''),
-                    'transcript_segments' => $data['transcript_segments'] ?? [],
+                    'transcript_text' => (string) ($data['transcript_text'] ?? $whisperText),
+                    'transcript_segments' => !empty($data['transcript_segments']) ? $data['transcript_segments'] : $whisperSegments,
                     'highlights' => $data['highlights'],
                 ];
             }

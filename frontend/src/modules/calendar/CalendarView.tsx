@@ -5,6 +5,7 @@ import {
   ChevronRight,
 } from 'lucide-react';
 import api from '../../services/api';
+import { notify } from '../../components/ui';
 
 export const CalendarView: React.FC = () => {
   const [currentDate, setCurrentDate] = useState(new Date());
@@ -72,11 +73,12 @@ export const CalendarView: React.FC = () => {
       });
 
       if (res.data.success) {
+        notify.success('Jadwal postingan berhasil diperbarui.');
         setSelectedEvent(null);
         fetchCalendarEvents();
       }
     } catch (err: any) {
-      alert(err.response?.data?.message || 'Gagal mengubah jadwal postingan.');
+      notify.error(err.response?.data?.message || 'Gagal mengubah jadwal postingan.');
     } finally {
       setIsRescheduling(false);
     }

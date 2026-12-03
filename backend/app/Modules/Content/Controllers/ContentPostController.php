@@ -3,11 +3,12 @@
 namespace App\Modules\Content\Controllers;
 
 use App\Core\Responses\ApiResponse;
+use App\Http\Controllers\Controller;
+use App\Modules\Content\Models\ContentPost;
 use App\Modules\Content\Requests\ContentPostRequest;
 use App\Modules\Content\Services\ContentService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
-use Illuminate\Routing\Controller;
 use Illuminate\Support\Facades\App;
 
 class ContentPostController extends Controller
@@ -47,6 +48,7 @@ class ContentPostController extends Controller
     public function show(string $id): JsonResponse
     {
         $post = $this->contentService->getPostById($id);
+        $this->authorize('view', $post);
 
         return ApiResponse::success(
             data: $post,
@@ -56,6 +58,8 @@ class ContentPostController extends Controller
 
     public function update(ContentPostRequest $request, string $id): JsonResponse
     {
+        $existing = ContentPost::findOrFail($id);
+        $this->authorize('update', $existing);
         $post = $this->contentService->updatePost($id, $request->validated(), $request->user()?->id);
 
         return ApiResponse::success(
@@ -66,6 +70,8 @@ class ContentPostController extends Controller
 
     public function versions(string $id): JsonResponse
     {
+        $post = ContentPost::findOrFail($id);
+        $this->authorize('view', $post);
         return ApiResponse::success(
             $this->contentService->getVersions($id),
             'Riwayat versi konten berhasil dimuat.'
@@ -74,6 +80,8 @@ class ContentPostController extends Controller
 
     public function restoreVersion(Request $request, string $id, string $versionId): JsonResponse
     {
+        $existing = ContentPost::findOrFail($id);
+        $this->authorize('update', $existing);
         $post = $this->contentService->restoreVersion($id, $versionId, $request->user()?->id);
         return ApiResponse::success($post, 'Versi konten berhasil dipulihkan.');
     }
@@ -154,6 +162,8 @@ class ContentPostController extends Controller
 
     public function destroy(string $id): JsonResponse
     {
+        $post = ContentPost::findOrFail($id);
+        $this->authorize('delete', $post);
         $this->contentService->deletePost($id);
 
         return ApiResponse::success(

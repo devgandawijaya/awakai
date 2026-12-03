@@ -48,6 +48,11 @@ class XAdapter implements SocialPublisherInterface
 
         if (!empty($payload->specificMetadata['media_ids'])) {
             $body['media'] = ['media_ids' => $payload->specificMetadata['media_ids']];
+        } elseif (!empty($payload->mediaUrls)) {
+            $uploadedMediaIds = $this->uploadMediaUrls($token, array_slice($payload->mediaUrls, 0, 4));
+            if (!empty($uploadedMediaIds)) {
+                $body['media'] = ['media_ids' => $uploadedMediaIds];
+            }
         }
 
         try {
@@ -121,6 +126,29 @@ class XAdapter implements SocialPublisherInterface
 
         $account->update(['connection_status' => 'expired']);
         return false;
+    }
+
+    protected function uploadMediaUrls(string $token, array $urls): array
+    {
+        $mediaIds = [];
+        foreach ($urls as $url) {
+            try {
+                $download = Http::timeout(20)->get($url);
+                if (!$download->successful()) {
+                    continue;
+                }
+                $upload = Http::withToken($token)
+                    ->attach('media', $download->body(), basename(parse_url($url, PHP_URL_PATH) ?: 'media.jpg'))
+                    ->post('https://upload.twitter.com/1.1/media/upload.json');
+
+                if ($upload->successful() && ($mediaId = $upload->json('media_id_string'))) {
+                    $mediaIds[] = (string) $mediaId;
+                }
+            } catch (\Throwable $e) {
+                Log::warning('X media upload skipped: ' . $e->getMessage());
+            }
+        }
+        return $mediaIds;
     }
 
     protected function logError(SocialAccount $account, string $action, int $statusCode, ?array $payload): void

@@ -16,7 +16,11 @@ import {
   Building2,
   Layers,
   Sparkles,
-  Key
+  Key,
+  FileSearch,
+  ListChecks,
+  Settings,
+  RotateCcw
 } from 'lucide-react';
 import api from '../../services/api';
 
@@ -108,7 +112,7 @@ interface AIProviderItem {
 }
 
 export const SuperAdminDashboardView: React.FC = () => {
-  const [activeTab, setActiveTab] = useState<'kpi' | 'tenants' | 'health' | 'flags' | 'credentials' | 'cms' | 'tickets'>('kpi');
+  const [activeTab, setActiveTab] = useState<'kpi' | 'tenants' | 'health' | 'flags' | 'credentials' | 'cms' | 'tickets' | 'audit_logs' | 'queues' | 'settings'>('kpi');
   
   const [kpis, setKpis] = useState<AdminKpiData | null>(null);
   const [tenants, setTenants] = useState<TenantItem[]>([]);
@@ -116,6 +120,12 @@ export const SuperAdminDashboardView: React.FC = () => {
   const [flags, setFlags] = useState<FeatureFlagItem[]>([]);
   const [tickets, setTickets] = useState<AdminTicketItem[]>([]);
   const [cmsSections, setCmsSections] = useState<CmsSectionItem[]>([]);
+  const [auditLogs, setAuditLogs] = useState<any[]>([]);
+  const [queueJobs, setQueueJobs] = useState<any[]>([]);
+  const [systemSettings, setSystemSettings] = useState<Array<{ key: string; value: any; description?: string }>>([]);
+  const [settingKeyInput, setSettingKeyInput] = useState('');
+  const [settingValInput, setSettingValInput] = useState('');
+  const [settingDescInput, setSettingDescInput] = useState('');
 
   // AI Master Engine state
   const [aiProviders, setAiProviders] = useState<AIProviderItem[]>([]);
@@ -155,7 +165,7 @@ export const SuperAdminDashboardView: React.FC = () => {
   const fetchInitialData = async () => {
     setLoading(true);
     try {
-      const [resKpis, resTenants, resHealth, resFlags, resTickets, resCms, resAi] = await Promise.all([
+      const [resKpis, resTenants, resHealth, resFlags, resTickets, resCms, resAi, resAudit, resQueues, resSettings] = await Promise.all([
         api.get('/admin/kpis'),
         api.get('/admin/companies'),
         api.get('/admin/system/health'),
@@ -163,6 +173,9 @@ export const SuperAdminDashboardView: React.FC = () => {
         api.get('/admin/tickets'),
         api.get('/admin/cms/sections'),
         api.get('/admin/ai-providers'),
+        api.get('/admin/audit-logs').catch(() => null),
+        api.get('/admin/queue-jobs').catch(() => null),
+        api.get('/admin/system-settings').catch(() => null),
       ]);
 
       if (resKpis.data.success) setKpis(resKpis.data.data);
@@ -172,10 +185,59 @@ export const SuperAdminDashboardView: React.FC = () => {
       if (resTickets.data.success) setTickets(resTickets.data.data?.data || resTickets.data.data || []);
       if (resCms.data.success) setCmsSections(resCms.data.data);
       if (resAi.data.success) setAiProviders(resAi.data.data);
+      if (resAudit?.data?.success) setAuditLogs(resAudit.data.data?.data || resAudit.data.data || []);
+      if (resQueues?.data?.success) setQueueJobs(resQueues.data.data?.data || resQueues.data.data || []);
+      if (resSettings?.data?.success) setSystemSettings(resSettings.data.data || []);
     } catch (err) {
       console.error('Failed to load Super Admin data', err);
     } finally {
       setLoading(false);
+    }
+  };
+
+  const handleRetryQueueJob = async (jobId: string) => {
+    setActionLoading(true);
+    try {
+      const res = await api.post(`/admin/queue-jobs/${jobId}/retry`);
+      if (res.data.success) {
+        setQueueJobs((prev) => prev.map((j) => (j.id === jobId ? { ...j, status: 'queued', error_message: null } : j)));
+        setFeedback({ type: 'success', message: 'Job antrean berhasil dijadwalkan ulang.' });
+      }
+    } catch (err: any) {
+      setFeedback({ type: 'error', message: err.response?.data?.message || 'Gagal menjadwalkan ulang job.' });
+    } finally {
+      setActionLoading(false);
+    }
+  };
+
+  const handleSaveSystemSetting = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!settingKeyInput.trim()) return;
+    setActionLoading(true);
+    try {
+      let parsedVal: any = settingValInput;
+      try {
+        parsedVal = JSON.parse(settingValInput);
+      } catch {
+        // Use string value if not JSON
+      }
+      const res = await api.put('/admin/system-settings', {
+        key: settingKeyInput.trim(),
+        value: parsedVal,
+        description: settingDescInput.trim() || undefined,
+      });
+      if (res.data.success) {
+        setFeedback({ type: 'success', message: `Pengaturan [${settingKeyInput}] tersimpan.` });
+        setSettingKeyInput('');
+        setSettingValInput('');
+        setSettingDescInput('');
+        const refreshed = await api.get('/admin/system-settings');
+        if (refreshed.data.success) setSystemSettings(refreshed.data.data || []);
+      }
+    } catch (err: any) {
+      setFeedback({ type: 'error', message: err.response?.data?.message || 'Gagal menyimpan system setting.' });
+    } finally {
+      setActionLoading(false);
     }
   };
 
@@ -442,6 +504,9 @@ export const SuperAdminDashboardView: React.FC = () => {
           { key: 'credentials', label: 'Kredensial Master', icon: ShieldAlert },
           { key: 'tickets', label: `Helpdesk (${kpis?.pending_tickets ?? tickets.filter(t => t.status === 'open' || t.status === 'in_progress').length})`, icon: MessageSquare },
           { key: 'cms', label: 'CMS Landing Page', icon: Layers },
+          { key: 'queues', label: 'Queue & Jobs', icon: ListChecks },
+          { key: 'audit_logs', label: 'Audit Logs', icon: FileSearch },
+          { key: 'settings', label: 'System Settings', icon: Settings },
         ].map(tab => (
           <button
             key={tab.key}
@@ -887,6 +952,136 @@ export const SuperAdminDashboardView: React.FC = () => {
                     Edit
                   </button>
                 </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {/* TAB 8: Global Queue & Publishing Jobs Monitor */}
+      {activeTab === 'queues' && (
+        <div className="bg-white p-6 rounded-2xl border border-slate-200 shadow-sm space-y-4">
+          <h3 className="text-base font-bold text-navy-900">Monitor Antrean &amp; Publishing Jobs Lintas Tenant</h3>
+          {queueJobs.length === 0 ? (
+            <p className="text-xs text-slate-400 py-8 text-center">Belum ada publishing job yang tercatat.</p>
+          ) : (
+            <div className="divide-y divide-slate-100 text-xs">
+              {queueJobs.map((job: any) => (
+                <div key={job.id} className="py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                  <div>
+                    <div className="flex items-center gap-2">
+                      <span className="font-bold text-navy-900">{job.post?.title || 'Postingan'}</span>
+                      <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
+                        job.status === 'success' ? 'bg-emerald-50 text-emerald-700' :
+                        job.status === 'failed' ? 'bg-rose-50 text-rose-700' : 'bg-amber-50 text-amber-700'
+                      }`}>{job.status}</span>
+                    </div>
+                    <div className="text-[11px] text-slate-500 mt-0.5">
+                      Tenant: {job.company?.name || '-'} &bull; Akun: {job.social_account?.account_name || '-'}
+                    </div>
+                    {job.error_message && <p className="text-[11px] text-rose-600 mt-0.5">{job.error_message}</p>}
+                  </div>
+                  {job.status === 'failed' && (
+                    <button
+                      type="button"
+                      disabled={actionLoading}
+                      onClick={() => handleRetryQueueJob(job.id)}
+                      className="px-3 py-1.5 rounded-xl bg-brand-600 hover:bg-brand-700 text-white text-xs font-bold flex items-center gap-1 self-start sm:self-center"
+                    >
+                      <RotateCcw className="w-3.5 h-3.5" />
+                      <span>Retry Job</span>
+                    </button>
+                  )}
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* TAB 9: Global Audit Logs Explorer */}
+      {activeTab === 'audit_logs' && (
+        <div className="bg-white p-6 rounded-2xl border border-slate-200 shadow-sm space-y-4">
+          <h3 className="text-base font-bold text-navy-900">Global Platform Audit Logs</h3>
+          {auditLogs.length === 0 ? (
+            <p className="text-xs text-slate-400 py-8 text-center">Belum ada aktivitas audit log yang tercatat.</p>
+          ) : (
+            <div className="divide-y divide-slate-100 text-xs">
+              {auditLogs.map((log: any) => (
+                <div key={log.id} className="py-2.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                  <div>
+                    <span className="font-mono font-bold text-brand-700">{log.action}</span>
+                    <span className="text-slate-500 ml-2">({log.target_entity || 'system'})</span>
+                    <div className="text-[11px] text-slate-500 mt-0.5">
+                      Tenant: <strong>{log.company?.name || 'Global'}</strong> &bull; Aktor: {log.actor?.name || 'System'} ({log.actor?.email || '-'})
+                    </div>
+                  </div>
+                  <span className="text-[11px] text-slate-400 font-mono">
+                    {new Date(log.created_at).toLocaleString('id-ID')}
+                  </span>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* TAB 10: Global System Settings */}
+      {activeTab === 'settings' && (
+        <div className="bg-white p-6 rounded-2xl border border-slate-200 shadow-sm space-y-5">
+          <h3 className="text-base font-bold text-navy-900">Pengaturan Sistem Global</h3>
+          <form onSubmit={handleSaveSystemSetting} className="grid grid-cols-1 sm:grid-cols-4 gap-3 items-end">
+            <div>
+              <label className="block text-[11px] font-bold text-slate-600 mb-1">Key</label>
+              <input
+                type="text"
+                required
+                value={settingKeyInput}
+                onChange={(e) => setSettingKeyInput(e.target.value)}
+                placeholder="maintenance_mode"
+                className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs"
+              />
+            </div>
+            <div>
+              <label className="block text-[11px] font-bold text-slate-600 mb-1">Value (JSON/Text)</label>
+              <input
+                type="text"
+                required
+                value={settingValInput}
+                onChange={(e) => setSettingValInput(e.target.value)}
+                placeholder='{"enabled": false}'
+                className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs"
+              />
+            </div>
+            <div>
+              <label className="block text-[11px] font-bold text-slate-600 mb-1">Deskripsi</label>
+              <input
+                type="text"
+                value={settingDescInput}
+                onChange={(e) => setSettingDescInput(e.target.value)}
+                placeholder="Keterangan singkat"
+                className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs"
+              />
+            </div>
+            <button
+              type="submit"
+              disabled={actionLoading}
+              className="px-4 py-2 rounded-xl bg-brand-600 hover:bg-brand-700 text-white text-xs font-bold"
+            >
+              Simpan Setting
+            </button>
+          </form>
+
+          <div className="divide-y divide-slate-100 text-xs">
+            {systemSettings.map((s) => (
+              <div key={s.key} className="py-2.5 flex items-center justify-between gap-4">
+                <div>
+                  <div className="font-mono font-bold text-navy-900">{s.key}</div>
+                  {s.description && <div className="text-[11px] text-slate-500">{s.description}</div>}
+                </div>
+                <code className="px-2.5 py-1 bg-slate-100 rounded-lg text-[11px] text-slate-700">
+                  {JSON.stringify(s.value)}
+                </code>
               </div>
             ))}
           </div>

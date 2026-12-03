@@ -14,6 +14,7 @@ import {
   Key
 } from 'lucide-react';
 import api from '../../services/api';
+import { ConfirmDialog } from '../../components/ui';
 import { useAuthStore } from '../../stores/authStore';
 import { useWorkspaceStore } from '../../stores/workspaceStore';
 
@@ -175,8 +176,15 @@ export const WorkspaceSettingsView: React.FC = () => {
     }
   };
 
-  const handleClearByokKey = async (provider: 'gemini' | 'openai') => {
-    if (!window.confirm(`Hapus kunci API ${provider === 'gemini' ? 'Google Gemini' : 'OpenAI'} kustom untuk workspace ini?`)) return;
+  const [confirmClearProvider, setConfirmClearProvider] = useState<'gemini' | 'openai' | null>(null);
+  const [confirmRevokeSessionId, setConfirmRevokeSessionId] = useState<string | null>(null);
+
+  const handleClearByokKey = (provider: 'gemini' | 'openai') => {
+    setConfirmClearProvider(provider);
+  };
+
+  const executeClearByokKey = async (provider: 'gemini' | 'openai') => {
+    setConfirmClearProvider(null);
     setSavingAiSettings(true);
     setFeedback(null);
     try {
@@ -276,8 +284,12 @@ export const WorkspaceSettingsView: React.FC = () => {
     }
   };
 
-  const handleRevokeSession = async (sessionId: string) => {
-    if (!window.confirm('Yakin ingin mencabut sesi pada perangkat ini?')) return;
+  const handleRevokeSession = (sessionId: string) => {
+    setConfirmRevokeSessionId(sessionId);
+  };
+
+  const executeRevokeSession = async (sessionId: string) => {
+    setConfirmRevokeSessionId(null);
     try {
       const res = await api.delete(`/auth/sessions/${sessionId}`);
       if (res.data.success) {
@@ -869,6 +881,26 @@ export const WorkspaceSettingsView: React.FC = () => {
           )}
         </div>
       )}
+
+      <ConfirmDialog
+        open={Boolean(confirmClearProvider)}
+        onClose={() => setConfirmClearProvider(null)}
+        onConfirm={() => confirmClearProvider && executeClearByokKey(confirmClearProvider)}
+        title="Hapus Kunci API AI?"
+        message={`Hapus kunci API ${confirmClearProvider === 'gemini' ? 'Google Gemini' : 'OpenAI'} kustom untuk workspace ini?`}
+        confirmLabel="Ya, Hapus Kunci"
+        danger
+      />
+
+      <ConfirmDialog
+        open={Boolean(confirmRevokeSessionId)}
+        onClose={() => setConfirmRevokeSessionId(null)}
+        onConfirm={() => confirmRevokeSessionId && executeRevokeSession(confirmRevokeSessionId)}
+        title="Cabut Sesi Perangkat?"
+        message="Yakin ingin mencabut sesi login pada perangkat ini?"
+        confirmLabel="Ya, Cabut Sesi"
+        danger
+      />
     </div>
   );
 };

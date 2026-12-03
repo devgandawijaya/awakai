@@ -223,4 +223,44 @@ class AdminController
             'Daftar antrean pekerjaan global berhasil dimuat.'
         );
     }
+
+    /**
+     * Retry a failed publishing queue job from Super Admin panel.
+     */
+    public function retryQueueJob(string $id): JsonResponse
+    {
+        $job = $this->adminService->retryQueueJob($id);
+        return ApiResponse::success($job, 'Job publikasi berhasil dijadwalkan ulang.');
+    }
+
+    /**
+     * Daftar konfigurasi sistem global.
+     */
+    public function systemSettings(): JsonResponse
+    {
+        return ApiResponse::success(
+            $this->adminService->getSystemSettings(),
+            'Pengaturan sistem global berhasil dimuat.'
+        );
+    }
+
+    /**
+     * Perbarui satu konfigurasi sistem global.
+     */
+    public function updateSystemSetting(Request $request): JsonResponse
+    {
+        $validated = $request->validate([
+            'key' => ['required', 'string', 'max:128'],
+            'value' => ['required'],
+            'description' => ['nullable', 'string', 'max:500'],
+        ]);
+
+        $setting = $this->adminService->updateSystemSetting(
+            $validated['key'],
+            $validated['value'],
+            $validated['description'] ?? null
+        );
+
+        return ApiResponse::success($setting, "Pengaturan [{$validated['key']}] berhasil diperbarui.");
+    }
 }
